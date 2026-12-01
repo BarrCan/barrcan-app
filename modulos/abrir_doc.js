@@ -1,5 +1,7 @@
 // ══════════════════════════════════════════════════════════════
 // BarrCan · ABRIR DOCUMENTOS CON SU FOLIO (compartido)
+// VERSION : v1.1   FECHA : 2026-12-01
+// v1.1 - Inyecta modulos/ajuste_hoja.js en todo documento que abre (cada hoja se ajusta a una página; window.print espera imágenes y no se duplica).
 // VERSION : v1.0   FECHA : 2026-10-04
 // Antes, presupuestos, recibos, reportes y entregas se abrían como
 // window.open('') + document.write: la barra decía "about:blank" y el
@@ -41,6 +43,8 @@
     if (/<title>[\s\S]*?<\/title>/i.test(html)) html = html.replace(/<title>[\s\S]*?<\/title>/i, titulo);
     else if (/<head[^>]*>/i.test(html)) html = html.replace(/<head[^>]*>/i, function (h) { return h + titulo; });
     else html = titulo + html;
+    // v1.1: ajuste a la hoja + impresión confiable (modulos/ajuste_hoja.js) en TODOS los documentos
+    if (window.BCFitTag && html.indexOf('__bcFit') < 0) html = /<\/body>/i.test(html) ? html.replace(/<\/body>/i, function () { return window.BCFitTag() + '</body>'; }) : html + window.BCFitTag();
     if (autoImprimir) {
       var s = '<script>window.addEventListener("load",function(){setTimeout(function(){window.print();},700);});<\/script>';
       html = /<\/body>/i.test(html) ? html.replace(/<\/body>/i, s + '</body>') : html + s;

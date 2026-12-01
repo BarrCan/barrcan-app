@@ -1,5 +1,8 @@
 // ══════════════════════════════════════════════════════════════
 // BarrCan · DOCUMENTO OFICIAL DE PRESUPUESTO (compartido)
+// VERSION : v1.16   FECHA : 2026-12-01
+// v1.16 - AJUSTE A LA HOJA: cada página del documento (portada, condiciones, pagos+firmas) es una "hoja" que se reduce sola (modulos/ajuste_hoja.js) para caber en UNA página
+//   de papel; @page carta con margen fijo de 10 mm; sin relleno extra al final (evitaba hojas en blanco). Impresión espera imágenes/fuentes (PDF a la primera).
 // VERSION : v1.15   FECHA : 2026-11-24
 // v1.15 - ACEPTACIÓN POR PAGO DE ANTICIPO más clara: la cláusula 8 ahora cita el folio, dice que autoriza el inicio de medición/fabricación y que surte efectos aunque no se firme
 //   el documento; y se repite en un recuadro visible junto al calendario de pagos (antes solo estaba en la página 2). Conserva la excepción de visita previa.
@@ -285,16 +288,17 @@ function snGenerarDocumentoPresupuesto(items, folio, cliente, dir, fecha, opcion
   return '<!DOCTYPE html><html lang=es><head><meta charset=UTF-8><meta name=viewport content=width=device-width>'
     + '<style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,sans-serif;font-size:10pt;color:#1B3A5C;background:#fff}'
     + '.pg{max-width:620px;margin:0 auto;padding:0 0 80px}.pg-body{padding:16px 22px}'
-    + '.page-break{page-break-before:always;padding-top:28px}'
+    + '.page-break{page-break-before:always;padding-top:28px}.hoja{break-inside:avoid}'
     + 'h2{font-size:10.5pt;font-weight:700;color:#1B3A5C;border-bottom:2px solid #C8923A;padding-bottom:3px;margin:18px 0 10px;text-transform:uppercase;letter-spacing:.5px}'
     + 'table{width:100%;border-collapse:collapse}th{background:#1B3A5C;color:#fff;padding:7px 10px;font-size:9pt;font-weight:700}td{padding:6px 10px;font-size:9pt;border:1px solid #ddd}'
     + '.barra{position:fixed;bottom:0;left:0;right:0;background:#1B3A5C;padding:8px 14px;display:flex;gap:8px;justify-content:center;z-index:999}'
     + '.bp{padding:9px 20px;background:#C8923A;color:#fff;border:none;border-radius:7px;font-size:13px;font-weight:700;cursor:pointer}'
     + '.bc{padding:9px 12px;background:rgba(255,255,255,.15);color:#fff;border:none;border-radius:7px;font-size:12px;cursor:pointer}'
-    + '@media print{.barra{display:none!important}}</style></head><body>'
+    + '@page{size:letter;margin:10mm}@media print{.barra{display:none!important}.pg{padding-bottom:0!important;max-width:none!important}.pg-body{padding:10px 22px}}</style></head><body>'
     + '<script>function imprimirListo(btn){if(btn){btn.disabled=true;btn.style.opacity=0.5;}var imgs=Array.prototype.slice.call(document.images);var esperas=imgs.map(function(im){return im.decode?im.decode().catch(function(){}):Promise.resolve();});if(document.fonts&&document.fonts.ready){esperas.push(document.fonts.ready);}var hecho=false;function lanzar(){if(hecho)return;hecho=true;requestAnimationFrame(function(){requestAnimationFrame(function(){setTimeout(function(){if(btn){btn.disabled=false;btn.style.opacity=1;}window.print();},500);});});}Promise.all(esperas).then(lanzar,lanzar);setTimeout(lanzar,8000);}<\/script>'
     + '<div class=barra><button class=bp onclick="imprimirListo(this)">Imprimir / PDF</button><button class=bc onclick="window.close()">Cerrar</button></div>'
     + '<div class=pg>'
+    + '<div class=hoja>'
     + snHeaderOficial('Presupuesto - Contrato', folio)
     + '<div class=pg-body>'
     + '<div style="text-align:right;font-size:10pt;color:#666;margin-bottom:10px">' + fechaStr + '</div>'
@@ -312,9 +316,11 @@ function snGenerarDocumentoPresupuesto(items, folio, cliente, dir, fecha, opcion
     + '<div style="margin-top:24px;font-size:9pt;text-align:center;color:#1B3A5C;background:#F7F5F0;padding:10px;border-radius:6px">'
     + 'El presente presupuesto contempla los trabajos antes descritos, cualquier otro trabajo adicional se cotizar\u00e1. Estos precios est\u00e1n sujetos a cambios sin previo aviso.'
     + '</div>'
+    + '</div></div>' // cierra pg-body y hoja 1
+    + '<div class=pg-body>'
 
     // ═══ PÁGINA 2: CONDICIONES DE VENTA ═══
-    + '<div class="page-break">'
+    + '<div class="page-break hoja">'
     + '<h2>1. Condiciones de venta</h2>'
     + '<ol style="padding-left:18px;font-size:9pt;line-height:1.8;color:#222">'
     + '<li><strong>Vigencia:</strong> Este presupuesto tiene una vigencia de <strong>10 d\u00edas h\u00e1biles</strong> a partir de su fecha de emisi\u00f3n. Transcurrido ese plazo, los precios podr\u00e1n modificarse sin previo aviso. En caso de requerir factura electr\u00f3nica (CFDI), el IVA se desglosar\u00e1 sobre el importe acordado.</li>'
@@ -338,7 +344,7 @@ function snGenerarDocumentoPresupuesto(items, folio, cliente, dir, fecha, opcion
     + '</div>'
 
     // ═══ PÁGINA 3: PAGOS + DATOS BANCARIOS + ALMACENAMIENTO ═══
-    + '<div class="page-break">'
+    + '<div class="page-break hoja">'
     + '<h2>2. Pol\u00edtica de pagos</h2>'
     + '<div style="border:1.5px solid #1B2A4A;background:#F3F6FA;border-radius:6px;padding:8px 10px;margin-bottom:10px;font-size:9pt;line-height:1.5;color:#1B2A4A"><strong>ACEPTACI\u00d3N POR PAGO DE ANTICIPO.</strong> El pago del anticipo con referencia al folio de este presupuesto implica que el cliente conoce y acepta el alcance, precio, condiciones y garant\u00eda aqu\u00ed descritos, y autoriza a BarrCan a iniciar la medici\u00f3n y fabricaci\u00f3n, aunque el documento no haya sido firmado.</div>'
     + '<p style="font-size:9pt;color:#333;margin-bottom:10px">Al aprobar formalmente el presupuesto, el cliente acepta las siguientes condiciones de pago:</p>'
@@ -386,7 +392,7 @@ function snGenerarDocumentoPresupuesto(items, folio, cliente, dir, fecha, opcion
     + 'El presente presupuesto contempla los trabajos antes descritos. Cualquier trabajo adicional se cotizar\u00e1 por separado. Estos precios est\u00e1n sujetos a cambios sin previo aviso. &nbsp;\u00b7&nbsp; ' + esc(folio)
     + '</div>'
     + '</div>'
-    + '</div></div></body></html>';
+    + '</div></div>' + (window.BCFitTag ? window.BCFitTag() : '') + '</body></html>';
 }
 
 
