@@ -1,5 +1,7 @@
 // ══════════════════════════════════════════════════════════════
 // BarrCan · AJUSTE A LA HOJA + IMPRESIÓN CONFIABLE (compartido)
+// VERSION : v1.1   FECHA : 2026-12-01
+// v1.1 - Las imágenes/diagramas marcados con la clase .img-ref se encogen primero (hasta 30 %) antes de reducir el texto de la hoja: son solo representaciones.
 // VERSION : v1.0   FECHA : 2026-12-01
 // Problemas que resuelve:
 //  1) Un documento que en la primera impresión cabía en su hoja, al cambiar el
@@ -58,19 +60,32 @@
       var todos = Array.prototype.slice.call(document.querySelectorAll(CAND));
       return todos.filter(function (el) { return !todos.some(function (o) { return o !== el && o.contains(el); }); });
     }
+    // Las imágenes/diagramas (.img-ref) son solo representaciones: se encogen PRIMERO
+    // (hasta 30 %), y solo si aun así no cabe se reduce el texto de la hoja (hasta MIN).
+    var PASOS_IMG = [1, 0.85, 0.7, 0.55, 0.42, 0.3];
     function aplicar() {
       var hs = hojas(); if (!hs.length) return;
       var a = area(), b = document.body, ant = b.style.width, antMin = b.style.minWidth;
+      var refs = Array.prototype.slice.call(document.querySelectorAll('.img-ref'));
       hs.forEach(function (h) { h.style.zoom = ''; });
+      refs.forEach(function (r) { r.style.zoom = ''; });
       b.style.width = a.w + 'px'; b.style.minWidth = a.w + 'px'; // medir con el ancho real de la hoja
-      var med = hs.map(function (h) { return h.getBoundingClientRect().height; });
-      b.style.width = ant; b.style.minWidth = antMin;
-      hs.forEach(function (h, i) {
-        var esc = Math.min(1, (a.h - 3) / (med[i] || 1));
-        if (esc < 1) h.style.zoom = String(Math.max(MIN, Math.floor(esc * 1000) / 1000));
+      var tope = a.h - 3, zooms = [], imgs = [];
+      hs.forEach(function (h) {
+        var propias = refs.filter(function (r) { return h.contains(r); }), f = 1;
+        var alto = h.getBoundingClientRect().height;
+        for (var i = 1; i < PASOS_IMG.length && alto > tope && propias.length; i++) {
+          f = PASOS_IMG[i];
+          propias.forEach(function (r) { r.style.zoom = String(f); });
+          alto = h.getBoundingClientRect().height;
+        }
+        zooms.push(alto > tope ? Math.max(MIN, Math.floor(tope / alto * 1000) / 1000) : 1);
+        imgs.push({ propias: propias, f: f });
       });
+      b.style.width = ant; b.style.minWidth = antMin;
+      hs.forEach(function (h, i) { if (zooms[i] < 1) h.style.zoom = String(zooms[i]); });
     }
-    function quitar() { hojas().forEach(function (h) { h.style.zoom = ''; }); }
+    function quitar() { hojas().forEach(function (h) { h.style.zoom = ''; }); Array.prototype.forEach.call(document.querySelectorAll('.img-ref'), function (r) { r.style.zoom = ''; }); }
     window.addEventListener('beforeprint', aplicar);
     window.addEventListener('afterprint', quitar);
     window.bcFitAplicar = aplicar;

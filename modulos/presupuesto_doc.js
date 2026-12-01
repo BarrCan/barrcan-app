@@ -1,5 +1,8 @@
 // ══════════════════════════════════════════════════════════════
 // BarrCan · DOCUMENTO OFICIAL DE PRESUPUESTO (compartido)
+// VERSION : v1.17   FECHA : 2026-12-01
+// v1.17 - Imágenes y diagramas marcados .img-ref (se encogen primero para que la hoja quepa) + LEYENDA: son representaciones ilustrativas de referencia
+//   (nota en la portada y condición en la página 2) para evitar malas interpretaciones.
 // VERSION : v1.16   FECHA : 2026-12-01
 // v1.16 - AJUSTE A LA HOJA: cada página del documento (portada, condiciones, pagos+firmas) es una "hoja" que se reduce sola (modulos/ajuste_hoja.js) para caber en UNA página
 //   de papel; @page carta con margen fijo de 10 mm; sin relleno extra al final (evitaba hojas en blanco). Impresión espera imágenes/fuentes (PDF a la primera).
@@ -187,7 +190,7 @@ function snDiagramaCorredizo(resultado) {
     ? (resultado.L + ' \u00d7 ' + resultado.L2 + ' mm &middot; alto ' + resultado.H + ' mm')
     : (resultado.L + ' mm &middot; alto ' + resultado.H + ' mm');
   return '<div style="display:flex;gap:10px;align-items:center;margin-top:6px;padding-left:4px">'
-    + '<img src="' + url + '" onerror="this.style.display=\'none\'" style="width:72px;height:auto;flex-shrink:0;border:1px solid #ddd;border-radius:4px;background:#fafafa" alt="Diagrama de referencia">'
+    + '<img class="img-ref" src="' + url + '" onerror="this.style.display=\'none\'" style="width:72px;height:auto;flex-shrink:0;border:1px solid #ddd;border-radius:4px;background:#fafafa" alt="Diagrama de referencia">'
     + '<div style="font-size:9pt;color:#666">' + medidas + '</div>'
     + '</div>';
 }
@@ -239,7 +242,7 @@ function snGenerarDocumentoPresupuesto(items, folio, cliente, dir, fecha, opcion
     if (opciones.imagenes) {
       var cc = bcConceptoDe(it), lst = cc ? opciones.imagenes[cc.clave] : null;
       if (Array.isArray(lst) && lst.length) {
-        imgsConcepto = '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;padding-left:4px;page-break-inside:avoid">' + lst.slice(0, 3).map(function (m) {
+        imgsConcepto = '<div class="img-ref" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;padding-left:4px;page-break-inside:avoid">' + lst.slice(0, 3).map(function (m) {
           return '<div style="flex:1 1 46%;max-width:48%"><img src="' + esc(m.url) + '" style="width:100%;max-height:170px;object-fit:contain;border:1px solid #e3e7ec;border-radius:6px;background:#fff" onerror="this.parentNode.style.display=\'none\'">'
             + (m.titulo ? '<div style="font-size:8pt;color:#888;text-align:center;margin-top:2px">' + esc(m.titulo) + '</div>' : '') + '</div>';
         }).join('') + '</div>';
@@ -316,6 +319,7 @@ function snGenerarDocumentoPresupuesto(items, folio, cliente, dir, fecha, opcion
     + '<div style="margin-top:24px;font-size:9pt;text-align:center;color:#1B3A5C;background:#F7F5F0;padding:10px;border-radius:6px">'
     + 'El presente presupuesto contempla los trabajos antes descritos, cualquier otro trabajo adicional se cotizar\u00e1. Estos precios est\u00e1n sujetos a cambios sin previo aviso.'
     + '</div>'
+    + '<div style="margin-top:8px;font-size:8pt;text-align:center;color:#555;line-height:1.4"><strong>Im\u00e1genes y diagramas:</strong> son representaciones ilustrativas de referencia. Las medidas, materiales y especificaciones que rigen son las descritas en los conceptos de este presupuesto.</div>'
     + '</div></div>' // cierra pg-body y hoja 1
     + '<div class=pg-body>'
 
@@ -324,6 +328,7 @@ function snGenerarDocumentoPresupuesto(items, folio, cliente, dir, fecha, opcion
     + '<h2>1. Condiciones de venta</h2>'
     + '<ol style="padding-left:18px;font-size:9pt;line-height:1.8;color:#222">'
     + '<li><strong>Vigencia:</strong> Este presupuesto tiene una vigencia de <strong>10 d\u00edas h\u00e1biles</strong> a partir de su fecha de emisi\u00f3n. Transcurrido ese plazo, los precios podr\u00e1n modificarse sin previo aviso. En caso de requerir factura electr\u00f3nica (CFDI), el IVA se desglosar\u00e1 sobre el importe acordado.</li>'
+    + '<li><strong>Im\u00e1genes y diagramas de referencia:</strong> Las im\u00e1genes, diagramas y esquemas de este documento son representaciones ilustrativas y no constituyen una muestra exacta del producto terminado; pueden diferir en proporciones, acabados y detalles. Para todos los efectos rigen las medidas, materiales y especificaciones descritos en los conceptos del presupuesto.</li>'
     + '<li><strong>Vanos descuadrados:</strong> No se incluyen perfiles de ajuste por vanos que presenten falta de plomo, nivel o escuadra. Si se detectan durante la visita de instalaci\u00f3n, se cotizar\u00e1n por separado.</li>'
     + '<li><strong>Limpieza:</strong> No se incluye limpieza fina posterior a la instalaci\u00f3n. El retiro de residuos propios del proceso de instalaci\u00f3n s\u00ed est\u00e1 comprendido.</li>'
     + '<li><strong>Tolerancias de fabricaci\u00f3n:</strong> La tolerancia est\u00e1ndar es de \u00b15 mm en todas las dimensiones, conforme a las pr\u00e1cticas del sector.</li>'
