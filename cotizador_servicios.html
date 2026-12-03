@@ -11,6 +11,8 @@
 <script src="modulos/abrir_doc.js"></script>
 <!--
   BARRCAN SERVICIOS Y ACCESORIOS v1.18.0
+  v1.22.2 - Garantía Extendida: nuevos precios (Estándar 10%, Premium 20%,
+    prima mínima $990) e incluye 1 visita anual de mantenimiento.
   v1.22.1 - Garantía Extendida: términos actualizados (herrajes, carretillas y
     sellos sin deducible; deducible solo en vidrio; Estándar 1 pieza de vidrio;
     Premium todas las piezas afectadas por sismo/inundación hasta 50%; vigencia
@@ -2748,14 +2750,14 @@ const DB = {
     },
     {
       id:"GTIA_ESTANDAR", nombre:"Garantía Extendida Estándar 1 año", serie:"Garantía Extendida", emoji:"🛡️",
-      tipo:"Garantia", esGarantia:true, primaPorc:0.20, deducible:1100,
-      desc:'Carretillas, herrajes y sellos con falla (incl. filtración por sellado/hules): cambio sin costo y sin deducible. Vidrio: 1 pieza por vigencia, con deducible. 2 intervenciones MO en CDMX. No cubre fuerza mayor.',
+      tipo:"Garantia", esGarantia:true, primaPorc:0.10, primaMin:990, deducible:1100,
+      desc:'Carretillas, herrajes y sellos con falla (incl. filtración por sellado/hules): cambio sin costo y sin deducible. Vidrio: 1 pieza por vigencia, con deducible. Incluye 1 visita anual de mantenimiento (limpieza profunda, ajuste de herrajes y revisión de sellado). 2 intervenciones MO en CDMX. No cubre fuerza mayor.',
       holgura:0, factorGIF:1.0, perfiles:{}, herrajes:[], formulas:{cortes:[],vidrio:{}}
     },
     {
       id:"GTIA_PREMIUM", nombre:"Garantía Extendida Premium + Sísmica", serie:"Garantía Extendida", emoji:"🛡️",
-      tipo:"Garantia", esGarantia:true, primaPorc:0.35, deducible:1400,
-      desc:'Cobertura Estándar + sismo, temblor e inundación: reposición de todas las piezas de vidrio afectadas, hasta 50% del costo del cancel por evento natural. Deducible solo en vidrio.',
+      tipo:"Garantia", esGarantia:true, primaPorc:0.20, primaMin:990, deducible:1400,
+      desc:'Cobertura Estándar + sismo, temblor e inundación: reposición de todas las piezas de vidrio afectadas, hasta 50% del costo del cancel por evento natural. Incluye 1 visita anual de mantenimiento. Deducible solo en vidrio.',
       holgura:0, factorGIF:1.0, perfiles:{}, herrajes:[], formulas:{cortes:[],vidrio:{}}
     }
   ]
@@ -4057,8 +4059,8 @@ function svgPorTipo(tipo, serie, id) {
     'MANT_CANCEL_SELLADO':    () => wrap(`<text x="60" y="36" text-anchor="middle" font-size="28" font-family="Arial">🔒</text><text x="60" y="52" text-anchor="middle" font-size="8" fill="${c}" font-family="Arial" font-weight="700">SELLADO CANCEL</text><text x="60" y="64" text-anchor="middle" font-size="7" fill="${c2}" font-family="Arial">$450/pieza</text>`),
     'MANT_CANCEL_HULES':      () => wrap(`<text x="60" y="36" text-anchor="middle" font-size="28" font-family="Arial">🔄</text><text x="60" y="52" text-anchor="middle" font-size="8" fill="${c}" font-family="Arial" font-weight="700">CAMBIO HULES</text><text x="60" y="64" text-anchor="middle" font-size="7" fill="${c2}" font-family="Arial">$380/pieza</text>`),
     'MANT_CANCEL_BISAGRAS':   () => wrap(`<text x="60" y="36" text-anchor="middle" font-size="28" font-family="Arial">🔩</text><text x="60" y="52" text-anchor="middle" font-size="8" fill="${c}" font-family="Arial" font-weight="700">BISAGRAS CANCEL</text><text x="60" y="64" text-anchor="middle" font-size="7" fill="${c2}" font-family="Arial">$520/juego</text>`),
-    'GTIA_ESTANDAR':          () => wrap(`<text x="60" y="36" text-anchor="middle" font-size="28" font-family="Arial">🛡️</text><text x="60" y="52" text-anchor="middle" font-size="8" fill="${c}" font-family="Arial" font-weight="700">GE ESTÁNDAR</text><text x="60" y="64" text-anchor="middle" font-size="7" fill="${c2}" font-family="Arial">20% · Ded.$1,100</text>`),
-    'GTIA_PREMIUM':           () => wrap(`<text x="60" y="36" text-anchor="middle" font-size="28" font-family="Arial">🏆</text><text x="60" y="52" text-anchor="middle" font-size="8" fill="#C8923A" font-family="Arial" font-weight="700">GE PREMIUM</text><text x="60" y="64" text-anchor="middle" font-size="7" fill="${c2}" font-family="Arial">35% · Ded.$1,400</text>`),
+    'GTIA_ESTANDAR':          () => wrap(`<text x="60" y="36" text-anchor="middle" font-size="28" font-family="Arial">🛡️</text><text x="60" y="52" text-anchor="middle" font-size="8" fill="${c}" font-family="Arial" font-weight="700">GE ESTÁNDAR</text><text x="60" y="64" text-anchor="middle" font-size="7" fill="${c2}" font-family="Arial">10% · Ded.$1,100</text>`),
+    'GTIA_PREMIUM':           () => wrap(`<text x="60" y="36" text-anchor="middle" font-size="28" font-family="Arial">🏆</text><text x="60" y="52" text-anchor="middle" font-size="8" fill="#C8923A" font-family="Arial" font-weight="700">GE PREMIUM</text><text x="60" y="64" text-anchor="middle" font-size="7" fill="${c2}" font-family="Arial">20% · Ded.$1,400</text>`),
 
     // ════════════════════════════════════════
 
@@ -4172,7 +4174,7 @@ function sb(){
 }
 
 // ── Funciones auxiliares (del app base) ───────────────────────
-const APP_VERSION = 'v1.22.1';
+const APP_VERSION = 'v1.22.2';
 function cfg(id) { return parseFloat(document.getElementById(id)?.value) || 0; }
 // "Supremo" = únicamente MAU, igual que en barrcan_brain.html (nivelAcceso).
 // Por defecto (sin sesión, error de lectura, etc.) se asume NO supremo —
@@ -4436,6 +4438,8 @@ function renderResultado(r) {
             <div>📋 Máx. 2 intervenciones de MO en CDMX y Área Metropolitana</div>
             <div>🔑 Deducible solo en vidrio, por cada incidencia. Carretillas, herrajes y sellos: sin deducible</div>
             <div>🪟 Estándar: 1 pieza de vidrio por vigencia</div>
+            <div>🧽 Incluye 1 visita anual: limpieza profunda, ajuste de herrajes y revisión de sellado</div>
+            <div>💲 Prima mínima: $990</div>
             <div>⏳ Vigencia: 1 año desde que termina la garantía base (6 meses tras la instalación)</div>
             ${g.id === 'GTIA_PREMIUM' ? '<div>🌍 Sismo, temblor e inundación: todas las piezas de vidrio afectadas, hasta 50% del costo del cancel por evento</div>' : ''}
           </div>
@@ -4817,8 +4821,8 @@ const SN_PRECIO_TARJETA = {
   MANT_PUERTA_JUNQUILLO:  '$35/m mat.',
   MANT_VIDRIO_MEDIDA:     'Cualquier vidrio, por ventana',
   MANT_VIDRIO_ROTO:       'Cotizar',
-  GTIA_ESTANDAR:          '20% · Ded.$1,100',
-  GTIA_PREMIUM:           '35% · Ded.$1,400'
+  GTIA_ESTANDAR:          '10% · Ded.$1,100',
+  GTIA_PREMIUM:           '20% · Ded.$1,400'
 };
 
 var MANT_SUBCAT = 'todos'; // 'todos' | 'ventana' | 'puerta' | 'bano'
@@ -5863,7 +5867,7 @@ function garantiaWizActualizar() {
 
 function garantiaWizCalcPreview(costo) {
   if (!GTIA_WIZ_SISTEMA) return;
-  const prima    = costo * GTIA_WIZ_SISTEMA.primaPorc;
+  const prima    = Math.max(costo * GTIA_WIZ_SISTEMA.primaPorc, GTIA_WIZ_SISTEMA.primaMin || 0);
   const deducible= GTIA_WIZ_SISTEMA.deducible;
   const inicio   = document.getElementById('gtia-wiz-inicio').value;
   const fin      = inicio ? fechaLocalISO(new Date(new Date(inicio).getTime() + 365*24*3600*1000)) : '';
@@ -5886,7 +5890,7 @@ function garantiaWizCalcular() {
   const inicio   = document.getElementById('gtia-wiz-inicio').value;
   if (!costo) { toast('⚠️ Ingresa el costo del producto'); return; }
   garantiaWizCalcPreview(costo);
-  const prima = costo * GTIA_WIZ_SISTEMA.primaPorc;
+  const prima = Math.max(costo * GTIA_WIZ_SISTEMA.primaPorc, GTIA_WIZ_SISTEMA.primaMin || 0);
   const fin   = inicio ? fechaLocalISO(new Date(new Date(inicio).getTime() + 365*24*3600*1000)) : '';
   STATE.ultimoResultado = {
     sistemaId: GTIA_WIZ_SISTEMA.id, sistemaNombre: GTIA_WIZ_SISTEMA.nombre, serie: GTIA_WIZ_SISTEMA.serie, tipo: GTIA_WIZ_SISTEMA.tipo,
