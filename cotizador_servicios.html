@@ -11,6 +11,11 @@
 <script src="modulos/abrir_doc.js"></script>
 <!--
   BARRCAN SERVICIOS Y ACCESORIOS v1.18.0
+  v1.22.1 - Garantía Extendida: términos actualizados (herrajes, carretillas y
+    sellos sin deducible; deducible solo en vidrio; Estándar 1 pieza de vidrio;
+    Premium todas las piezas afectadas por sismo/inundación hasta 50%; vigencia
+    desde el fin de la garantía base de 6 meses). Textos "incidencia" en vez
+    de "reclamación". Sin cambio de precios (20% / 35%).
   v1.18.0 - Código promocional (SEPTMX26, compartido con los demás
     cotizadores y Shopify) -- MISMO patrón que Nacional/Español/
     Eurovent (input+botón junto al slider de descuento, sustituye al
@@ -2403,7 +2408,7 @@ body{background:var(--off-white)}
         <input type="text" id="gtia-wiz-producto" class="form-input" placeholder="Ej: Cancel de baño templado 9mm herrajes cromo">
       </div>
       <div class="form-group">
-        <label class="form-label">Vigencia — inicio</label>
+        <label class="form-label">Vigencia — inicio (al terminar la garantía base de 6 meses)</label>
         <input type="date" id="gtia-wiz-inicio" class="form-input">
       </div>
     </div>
@@ -2744,13 +2749,13 @@ const DB = {
     {
       id:"GTIA_ESTANDAR", nombre:"Garantía Extendida Estándar 1 año", serie:"Garantía Extendida", emoji:"🛡️",
       tipo:"Garantia", esGarantia:true, primaPorc:0.20, deducible:1100,
-      desc:'Cobertura de reemplazo ante fallas estructurales. 2 intervenciones MO en CDMX. No cubre fuerza mayor.',
+      desc:'Carretillas, herrajes y sellos con falla (incl. filtración por sellado/hules): cambio sin costo y sin deducible. Vidrio: 1 pieza por vigencia, con deducible. 2 intervenciones MO en CDMX. No cubre fuerza mayor.',
       holgura:0, factorGIF:1.0, perfiles:{}, herrajes:[], formulas:{cortes:[],vidrio:{}}
     },
     {
       id:"GTIA_PREMIUM", nombre:"Garantía Extendida Premium + Sísmica", serie:"Garantía Extendida", emoji:"🛡️",
       tipo:"Garantia", esGarantia:true, primaPorc:0.35, deducible:1400,
-      desc:'Cobertura Estándar + daños por sismo, temblor e inundación sobre vidrio templado.',
+      desc:'Cobertura Estándar + sismo, temblor e inundación: reposición de todas las piezas de vidrio afectadas, hasta 50% del costo del cancel por evento natural. Deducible solo en vidrio.',
       holgura:0, factorGIF:1.0, perfiles:{}, herrajes:[], formulas:{cortes:[],vidrio:{}}
     }
   ]
@@ -4167,7 +4172,7 @@ function sb(){
 }
 
 // ── Funciones auxiliares (del app base) ───────────────────────
-const APP_VERSION = 'v1.22.0';
+const APP_VERSION = 'v1.22.1';
 function cfg(id) { return parseFloat(document.getElementById(id)?.value) || 0; }
 // "Supremo" = únicamente MAU, igual que en barrcan_brain.html (nivelAcceso).
 // Por defecto (sin sesión, error de lectura, etc.) se asume NO supremo —
@@ -4418,7 +4423,7 @@ function renderResultado(r) {
           <div class="desglose-header">🛡️ Desglose Garantía</div>
           <div class="desglose-row"><span>Costo del producto</span><span>$${fmt(g.gtiaCostoCancel)}</span></div>
           <div class="desglose-row"><span>Prima (${porcLabel})</span><span>$${fmt(g.precioFinal)}</span></div>
-          <div class="desglose-row"><span>Deducible por evento</span><span>$${fmt(g.gtiaDeducible)}</span></div>
+          <div class="desglose-row"><span>Deducible (solo vidrio) por incidencia</span><span>$${fmt(g.gtiaDeducible)}</span></div>
           <div class="desglose-row"><span>Límite de responsabilidad</span><span>$${fmt(g.gtiaCostoCancel)}</span></div>
           <div class="desglose-row total-row"><span>PRIMA A PAGAR</span><span>$${fmt(g.precioFinal)}</span></div>
         </div>
@@ -4429,8 +4434,10 @@ function renderResultado(r) {
         <div class="wizard-card fade-in" style="margin-top:12px;background:rgba(27,58,92,0.04)">
           <div style="font-size:11px;color:var(--gray-400);line-height:1.6">
             <div>📋 Máx. 2 intervenciones de MO en CDMX y Área Metropolitana</div>
-            <div>🔑 Deducible aplica por cada evento de reclamación</div>
-            ${g.id === 'GTIA_PREMIUM' ? '<div>🌍 Cubre daños por sismo, temblor e inundación (solo vidrio templado)</div>' : ''}
+            <div>🔑 Deducible solo en vidrio, por cada incidencia. Carretillas, herrajes y sellos: sin deducible</div>
+            <div>🪟 Estándar: 1 pieza de vidrio por vigencia</div>
+            <div>⏳ Vigencia: 1 año desde que termina la garantía base (6 meses tras la instalación)</div>
+            ${g.id === 'GTIA_PREMIUM' ? '<div>🌍 Sismo, temblor e inundación: todas las piezas de vidrio afectadas, hasta 50% del costo del cancel por evento</div>' : ''}
           </div>
         </div>
       </div>` + snPromptCarrito();
