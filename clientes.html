@@ -2,6 +2,12 @@
 ══════════════════════════════════════════════════════════════════
   BARRCAN · MÓDULO: CLIENTES (standalone)
 ══════════════════════════════════════════════════════════════════
+  VERSIÓN : v1.10
+  FECHA   : 2026-12-11
+  v1.10 - Al corregir el teléfono de un cliente, los presupuestos que seguían con el
+    número anterior (mismo cliente, por nombre o por el número del folio) se
+    actualizan solos; ya no hay que editarlos uno por uno. Evita el error de
+    WhatsApp "el número no existe" al enviar un presupuesto.
   VERSIÓN : v1.9
   FECHA   : 2026-10-14
   v1.9 - CANDADO: sin sesión del día (PIN o huella en el portal) ya no abre; manda al portal y regresa aquí al entrar (modulos/acceso.js).
@@ -1842,6 +1848,34 @@ function cliCerrarFormulario() {
 }
 
 // ── Guardar (crear o actualizar) ──────────────
+// ── v1.10: al cambiar el teléfono de un cliente, corrige los presupuestos que traían el anterior ──
+async function cliSincronizarTelPresupuestos(nombre, numCliente, telAnterior, telNuevo) {
+  try {
+    const d = function(x){ return String(x || '').replace(/\D/g, '').slice(-10); };
+    const ant = d(telAnterior), nue = d(telNuevo);
+    if (!ant || !nue || ant === nue || !sb()) return 0;
+    const num = String(numCliente || '').toUpperCase().trim();
+    const sufijos = [];
+    if (num) {
+      sufijos.push(num);
+      const m = num.match(/^(\d{2}[A-Z]+)0*(\d+)$/);
+      if (m) { const alt = m[1] + m[2]; if (sufijos.indexOf(alt) < 0) sufijos.push(alt); }
+    }
+    const filas = {};
+    const q1 = await sb().from('presupuestos_atrasados').select('id,tel').eq('cliente', nombre);
+    (q1.data || []).forEach(function(f){ filas[f.id] = f; });
+    for (let i = 0; i < sufijos.length; i++) {
+      const q2 = await sb().from('presupuestos_atrasados').select('id,tel').like('folio', '%-' + sufijos[i]);
+      (q2.data || []).forEach(function(f){ filas[f.id] = f; });
+    }
+    const ids = Object.keys(filas).filter(function(id){ return d(filas[id].tel) === ant; });
+    if (!ids.length) return 0;
+    const up = await sb().from('presupuestos_atrasados').update({ tel: telNuevo }).in('id', ids);
+    if (up.error) throw up.error;
+    return ids.length;
+  } catch (e) { console.warn('No se pudo sincronizar el teléfono en presupuestos:', e.message); return 0; }
+}
+
 async function cliGuardar() {
   const tratamiento = document.getElementById('cli-inp-tratamiento').value.trim();
   const nombreBase  = document.getElementById('cli-inp-nombre').value.trim();
@@ -1890,9 +1924,11 @@ async function cliGuardar() {
 
   // ── Helper: guardar en cola local + reflejar en pantalla de inmediato ──
   function guardarOffline(datos, esEdicion) {
+    const previoOff = esEdicion ? cliListaCache.find(x => x.id === datos.id) : null;
     const pendiente = {
       tipo: esEdicion ? 'cliente_update' : 'cliente_nuevo',
       datos,
+      telAnterior: previoOff ? previoOff.telefono : '',
       ts: new Date().toISOString()
     };
     try {
@@ -1932,6 +1968,8 @@ async function cliGuardar() {
     btn.innerHTML = `<span>⏳</span> Guardando${intento>1?' (intento '+intento+'/3)':''}…`;
     try {
       if (cliEditandoId) {
+        const previoCli = cliListaCache.find(x => x.id === cliEditandoId);
+        const telAnterior = previoCli ? previoCli.telefono : '';
         const datosActualizados = { nombre, telefono, email, empresa, cargo, direccion, dir_obra, notas, canal, num_cliente: num_raw };
         const { error } = await sb()
           .from('clientes')
@@ -1943,7 +1981,8 @@ async function cliGuardar() {
           cliListaCache[idx] = { ...cliListaCache[idx], ...datosActualizados };
           clientesGuardarCache(cliListaCache);
         }
-        toast('✅ Cliente actualizado · ' + num_raw);
+        const nSync = await cliSincronizarTelPresupuestos(nombre, num_raw, telAnterior, telefono);
+        toast('✅ Cliente actualizado · ' + num_raw + (nSync ? ' · teléfono corregido en ' + nSync + ' presupuesto(s)' : ''));
       } else {
         const nuevoCliente = {
           id: crypto.randomUUID(),
@@ -2007,6 +2046,7 @@ async function cliReintentarPendientes() {
         const { id, ...campos } = item.datos;
         const { error } = await sb().from('clientes').update(campos).eq('id', id);
         if (error) throw error;
+        if (item.telAnterior) await cliSincronizarTelPresupuestos(campos.nombre, campos.num_cliente, item.telAnterior, campos.telefono);
         // Quitar marca de pendiente en la copia local ya existente
         const idx = cliListaCache.findIndex(x => x.id === id);
         if (idx >= 0) { cliListaCache[idx] = { ...cliListaCache[idx], ...campos }; delete cliListaCache[idx]._pendiente; }
