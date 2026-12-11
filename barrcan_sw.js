@@ -64,12 +64,14 @@
 // v18 (08-oct-2026): precarga los logos (assets/logo-icono.jpg, logo-oficial.jpg).
 // v19 (11-oct-2026): se quita modulos/alupol_cor_luj_2h.js de la precarga (Corredizo Lujo eliminado).
 // v20 (14-oct-2026): páginas con parámetros sin señal (hoja de orden en blanco), página amable sin conexión y precarga de acceso.js.
+// v38 (11-dic-2026): firma electrónica de la garantía (firmar_garantia.html v1.0, modulos/garantia_hoja.js, entregas v3.69.0).
 // v21 (14-oct-2026): librería de la base y html2pdf en caché propia que sobrevive a las versiones.
-const CACHE_VERSION = 'barrcan-v37'; // subir este número fuerza que TODOS los
+const CACHE_VERSION = 'barrcan-v38'; // subir este número fuerza que TODOS los
 // dispositivos descarten su caché vieja de una vez -- ya no debería
 // hacer falta subirlo por cada arreglo ahora que HTML es Network First,
 // pero sigue disponible por si algún día conviene un reinicio total.
 
+// v38 (11-dic-2026): firma electrónica de la garantía (firmar_garantia.html v1.0, modulos/garantia_hoja.js, entregas v3.69.0).
 // v21 (14-oct-2026): LIBRERÍAS EXTERNAS EN CACHÉ PROPIA. Antes la librería de la base (Supabase, la usan 37
 // módulos) nunca se guardaba: se pide sin permiso de copia (respuesta "opaca", status 0) y cachePrimero solo
 // guardaba status 200. Sin señal dependía de la copia temporal del navegador (~7 días). Ahora se precarga con
@@ -123,6 +125,7 @@ const RECURSOS_CORE = [
   './modulos/presupuesto_doc.js',
   './modulos/cuentas_deposito.js',
   './modulos/abrir_doc.js',
+  './modulos/garantia_hoja.js',
   './modulos/ajuste_hoja.js',
   './modulos/acceso.js',
   './modulos/etiquetas.js',

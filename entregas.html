@@ -7,8 +7,14 @@
 <title>BarrCan &middot; Entregas</title>
 <script src="modulos/ajuste_hoja.js"></script>
 <script src="modulos/abrir_doc.js"></script>
+<script src="modulos/garantia_hoja.js"></script>
 <!--
   BARRCAN &middot; MODULO: ENTREGAS DE PRODUCTO (standalone)
+  VERSION : v3.69.0
+  FECHA   : 2026-12-11
+  v3.69.0 - FIRMA ELECTRÓNICA DE LA GARANTÍA: el reporte crea una liga pública (firmar_garantia.html?t=...) y el botón
+    "Enviar garantía para firma" la manda por WhatsApp; el cliente firma aunque no haya estado presente. Si firmó en pantalla
+    al entregar, esa firma se estampa en la hoja. La hoja de garantía ahora vive en modulos/garantia_hoja.js.
   VERSION : v3.68.0
   FECHA   : 2026-12-11
   v3.68.0 - GARANTÍA DE 6 MESES: el Reporte de Instalación (no de Stand) termina con una hoja de
@@ -2301,6 +2307,7 @@ body{min-height:100vh}
     <div id="ent-post-estado" style="font-size:12px;color:var(--gray-400);margin-bottom:16px">&iquest;Qu&eacute; deseas hacer?</div>
     <button id="ent-post-btn-ver" onclick="entReverReporte()" style="width:100%;padding:13px;margin-bottom:8px;background:rgba(46,109,164,0.08);border:1.5px solid var(--blue);border-radius:var(--radius);color:var(--blue);font-family:'DM Sans',sans-serif;font-size:14px;font-weight:700;cursor:pointer">Ver / imprimir comprobante</button>
     <button onclick="entEnviarWA()" style="width:100%;padding:13px;margin-bottom:8px;background:#25D366;border:none;border-radius:var(--radius);color:white;font-family:'DM Sans',sans-serif;font-size:14px;font-weight:700;cursor:pointer">Enviar por WhatsApp</button>
+    <button id="ent-post-btn-gar" onclick="entEnviarGarantiaWA()" style="display:none;width:100%;padding:13px;margin-bottom:8px;background:#FDF3E7;border:1.5px solid #C8923A;border-radius:var(--radius);color:#8A6D3B;font-family:'DM Sans',sans-serif;font-size:14px;font-weight:700;cursor:pointer">&#9997;&#65039; Enviar garant&iacute;a para firma (WhatsApp)</button>
     <button onclick="entEnviarEncuesta()" style="width:100%;padding:13px;margin-bottom:8px;background:rgba(46,109,164,0.08);border:1.5px solid var(--blue);border-radius:var(--radius);color:var(--blue);font-family:'DM Sans',sans-serif;font-size:14px;font-weight:700;cursor:pointer">Enviar encuesta de satisfacci&oacute;n</button>
     <button onclick="entCerrarPost()" style="width:100%;padding:12px;background:none;border:1.5px solid var(--gray-200);border-radius:var(--radius);color:var(--gray-600);font-family:'DM Sans',sans-serif;font-size:14px;cursor:pointer">Listo &mdash; cerrar</button>
   </div>
@@ -2510,7 +2517,7 @@ async function entCargarTecnicosDinamico() {
   }
 }
 
-var APP_VERSION = 'v3.68.0';
+var APP_VERSION = 'v3.69.0';
 function detectarConexion() {
   var b    = document.getElementById('conn-status');
   var wrap = document.querySelector('.offline-badge');
@@ -3933,6 +3940,31 @@ function entEnviarWA() {
   window.open('https://wa.me/' + (tel ? '52' + tel : WA_BARRCAN) + '?text=' + texto, '_blank');
 }
 
+// v3.69.0: registra (o reutiliza) la liga de firma electrónica de la garantía de un folio. Devuelve el token o ''.
+async function entGarantiaRegistrar(folio, cliente, tel, direccion, desc, fechaIso) {
+  if (!SYNC.online || typeof sb !== 'function' || !sb() || !folio) return '';
+  var venceIso = window.BCGarantia ? BCGarantia.vence(fechaIso) : null;
+  var datos = { cliente: cliente, tel: tel || null, direccion: direccion || null, descripcion: desc || null, fecha_instalacion: fechaIso || null, vence: venceIso || null };
+  var r = await sb().from('firmas_garantia').select('id,token,firmado_at').eq('folio', folio).order('created_at', { ascending: false }).limit(1);
+  if (r.error) throw r.error;
+  var ex = (r.data || [])[0];
+  if (ex) { if (!ex.firmado_at) { await sb().from('firmas_garantia').update(datos).eq('id', ex.id); } return ex.token; }
+  var a = new Uint8Array(24); crypto.getRandomValues(a);
+  var token = Array.from(a).map(function (x) { return x.toString(36).padStart(2, '0'); }).join('').replace(/[^A-Za-z0-9]/g, '').slice(0, 32);
+  var ins = await sb().from('firmas_garantia').insert(Object.assign({ token: token, folio: folio }, datos));
+  if (ins.error) throw ins.error;
+  return token;
+}
+function entEnviarGarantiaWA() {
+  var ov = document.getElementById('ent-post-ov');
+  var tok = ov ? (ov.dataset.gtoken || '') : '';
+  if (!tok) { toast('Sin conexión: la liga de garantía no se pudo crear. Edita el reporte con señal para generarla.'); return; }
+  var tel = (ov.dataset.tel || '').replace(/[^0-9]/g, '').slice(-10);
+  var liga = 'https://barrcan.github.io/barrcan-app/firmar_garantia.html?t=' + tok;
+  var t = 'Hola, le compartimos la garantía de 6 meses de su instalación (folio ' + (ov.dataset.folio || '') + '). Por favor ábrala, léala y fírmela con el dedo desde su celular: ' + liga + ' Importante: no use la regadera durante las primeras 24 horas para que cure el silicón. BarrCan - 56-15-15-84-15';
+  window.open('https://wa.me/' + (tel ? '52' + tel : WA_BARRCAN) + '?text=' + encodeURIComponent(t), '_blank');
+}
+
 function entEnviarEncuesta() {
   var ov    = document.getElementById('ent-post-ov');
   var folio = ov ? encodeURIComponent(ov.dataset.folio || '') : '';
@@ -5084,96 +5116,6 @@ async function entEventualesAdmin() {
   } catch (e) {}
 }
 
-// ---- Hoja de Garantía de 6 meses (última página del Reporte de Instalación) ----
-// v3.68.0: se agrega al final del reporte de instalación, ya con el cliente, el folio, la fecha de
-// instalación y la fecha de vencimiento (6 meses) llenos. Texto = doc "Garantía BarrCan — 6 meses".
-function entGarantiaVence(iso) {
-  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
-  if (!m) return '';
-  var y = +m[1], mo = +m[2] - 1 + 6, d = +m[3];
-  var f = new Date(y, mo, 1);
-  var ult = new Date(f.getFullYear(), f.getMonth() + 1, 0).getDate();
-  f.setDate(Math.min(d, ult));
-  return f.getFullYear() + '-' + String(f.getMonth() + 1).padStart(2, '0') + '-' + String(f.getDate()).padStart(2, '0');
-}
-function entGarantiaFechaLarga(iso) {
-  var M = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
-  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
-  return m ? (parseInt(m[3], 10) + ' de ' + M[parseInt(m[2], 10) - 1] + ' de ' + m[1]) : '________________';
-}
-function entGarantiaHoja(cliente, folio, fechaIso, desc) {
-  var vence = entGarantiaVence(fechaIso);
-  var li = function(t) { return '<li>' + t + '</li>'; };
-  return '<div class="gx">'
-    + '<style>.gx{page-break-before:always;max-width:700px;margin:0 auto;padding:10px;color:#1F2937;font-family:Arial,sans-serif}'
-    + '.gx-top{background:#1B3A5C;color:#fff;border-radius:8px;padding:12px 16px;display:flex;justify-content:space-between;align-items:flex-end}'
-    + '.gx-logo{font-family:Georgia,serif;font-weight:bold;font-size:24px}.gx-logo span{color:#C8923A}'
-    + '.gx-sub{font-size:8px;letter-spacing:2px;text-transform:uppercase;color:#C8923A}'
-    + '.gx-t{text-align:right;font-family:Georgia,serif;font-weight:bold;font-size:16px}.gx-t small{display:block;font:11px Arial;opacity:.8;font-weight:normal}'
-    + '.gx h3{font-family:Georgia,serif;font-size:12.5px;color:#1B3A5C;margin:11px 0 4px;padding-top:7px;border-top:2px solid #C8923A;page-break-after:avoid}'
-    + '.gx p{font-size:10.5px;line-height:1.5;margin:2px 0}'
-    + '.gx ul{list-style:none;margin:2px 0;padding:0}.gx li{font-size:10.3px;line-height:1.4;padding:3px 0 3px 15px;position:relative;border-bottom:1px solid #e5e9ef;page-break-inside:avoid}'
-    + '.gx li:before{content:"";position:absolute;left:0;top:8px;width:6px;height:6px;background:#C8923A;border-radius:50%}'
-    + '.gx table{width:100%;border-collapse:collapse;margin:4px 0}.gx th{background:#1B3A5C;color:#fff;font-size:10px;text-align:left;padding:5px 7px}'
-    + '.gx td{font-size:10px;line-height:1.4;padding:5px 7px;border-bottom:1px solid #e5e9ef;vertical-align:top}.gx td.k{font-weight:bold;color:#1B3A5C;background:#F5F7FA;width:28%}'
-    + '.gx-al{background:#FDF3E7;border-left:5px solid #C8923A;border-radius:6px;padding:8px 12px;margin:8px 0;page-break-inside:avoid}'
-    + '.gx-al b{color:#1B3A5C;font-size:11.5px}.gx-al p{margin-top:3px}'
-    + '.gx-st{display:flex;gap:9px;align-items:flex-start;margin:4px 0;page-break-inside:avoid}.gx-st i{flex:none;width:21px;height:21px;border-radius:50%;background:#C8923A;color:#fff;font:bold 11px/21px Arial;text-align:center;font-style:normal}'
-    + '.gx-dat{page-break-inside:avoid}.gx-dat td{height:24px}'
-    + '.gx-fi{display:flex;gap:30px;margin-top:26px}.gx-fi div{flex:1;border-top:1px solid #1F2937;padding-top:3px;font-size:10px;text-align:center}'
-    + '.gx-pie{margin-top:10px;border-top:1px solid #e5e9ef;padding-top:5px;font-size:9px;color:#64748B;text-align:center}</style>'
-    + '<div class="gx-top"><div><div class="gx-logo">Barr<span>Can</span></div><div class="gx-sub">Cancelería · Aluminio · Vidrio</div></div>'
-    + '<div class="gx-t">Garantía de 6 meses<small>Canceles de baño, ventanas y puertas</small></div></div>'
-    + '<h3 style="border-top:0;margin-top:10px">1. Objeto y vigencia</h3>'
-    + '<p>BarrCan garantiza durante <b>6 meses</b> los productos que fabrica e instala: canceles de baño, ventanas, puertas, fijos, mosquiteros, espejos y demás trabajos de cancelería de aluminio y vidrio.</p>'
-    + '<p>Los 6 meses se cuentan desde la fecha de instalación registrada en este reporte; si el producto se entrega sin instalar, desde la fecha de entrega. Cubre defectos de fabricación, de materiales y de instalación, y se hace válida con el folio de tu presupuesto o recibo.</p>'
-    + '<h3>2. Qué cubre, por rubro</h3>'
-    + '<p>Todo lo que se lista se repara o se repone <b>sin costo y sin deducible</b>, con piezas y mano de obra incluidas.</p>'
-    + '<table><tr><th>Rubro</th><th>Qué cubre</th></tr>'
-    + '<tr><td class="k">Canceles de baño (corredizos, abatibles, escuadra y sin marco)</td><td>Carretillas, bisagras, clips, jaladeras, sellos y hules con falla. Filtración de agua por sellado o hules. Puertas que rozan, no cierran o se descuadran. Vidrio templado con defecto de fabricación, incluida la rotura espontánea sin golpe.</td></tr>'
-    + '<tr><td class="k">Ventanas y puertas de aluminio</td><td>Carretillas, felpas, guías, empaques y chapas de fábrica con falla. Filtración de aire o agua por sellado o instalación. Ajuste de hojas y nivelación. Vidrio con defecto de fabricación.</td></tr>'
-    + '<tr><td class="k">Fijos, espejos, barandales y vidrios sueltos</td><td>Defectos de fabricación del vidrio o del bastidor. Falla de fijación, anclaje o sellado. Desprendimiento causado por la instalación.</td></tr>'
-    + '<tr><td class="k">Instalación, en todos los rubros</td><td>Ajuste, nivelación, sellado y fijación mal ejecutados.</td></tr></table>'
-    + '<p style="font-size:9px;color:#64748B">Mano de obra incluida en CDMX y Área Metropolitana. Fuera de esa zona, el traslado se cotiza antes de la visita.</p>'
-    + '<div class="gx-al"><b>Importante: espera 24 horas antes de usar tu baño nuevo</b>'
-    + '<p>Después de la instalación, no uses la regadera ni mojes el sellado durante <b>al menos 24 horas</b>. Si el silicón se moja antes de curar, el agua lo diluye y puede aparecer filtración.</p></div>'
-    + '<h3>3. Qué no cubre</h3><ul>'
-    + li('Golpes, impactos, mal uso, fuerza excesiva o cargas colgadas del vidrio o de la puerta.')
-    + li('Filtraciones por usar la regadera o mojar el sellado antes de las 24 horas de curado del silicón.')
-    + li('Productos químicos, solventes o limpiadores abrasivos.')
-    + li('Reparaciones, modificaciones o retiros hechos por personal ajeno a BarrCan.')
-    + li('Humedad que venga de muros, losa, tubería o de la edificación.')
-    + li('Fuerza mayor: sismo, inundación, incendio, vandalismo y robo.')
-    + li('Desgaste normal por uso, rayones leves, manchas y cambio de color por exposición.')
-    + li('Vidrio con orilla o canto dañado que no se reportó al recibir el trabajo.')
-    + li('Material suministrado por el cliente: en ese caso solo se garantiza la instalación.')
-    + li('Productos que BarrCan no fabricó ni instaló.')
-    + '</ul>'
-    + '<h3>4. Cómo reportar una incidencia</h3>'
-    + '<p>Escríbenos por WhatsApp al <b>56 1515 8415</b> con tu nombre, el folio de tu presupuesto o recibo, una descripción del problema y fotos o un video corto.</p>'
-    + '<div class="gx-st"><i>1</i><p>Confirmamos la recepción y te contactamos en un máximo de <b>2 días hábiles</b>.</p></div>'
-    + '<div class="gx-st"><i>2</i><p>Agendamos una visita de revisión, normalmente dentro de los <b>5 días hábiles</b> siguientes.</p></div>'
-    + '<div class="gx-st"><i>3</i><p>Si la incidencia está cubierta, reparamos o reponemos la pieza sin costo. Si hay que fabricar vidrio, te informamos el tiempo estimado al revisar.</p></div>'
-    + '<div class="gx-st"><i>4</i><p>Si no está cubierta, te lo explicamos por escrito y te ofrecemos la reparación con costo.</p></div>'
-    + '<p style="font-size:9px;color:#64748B">La reparación o reposición no amplía el plazo original de 6 meses.</p>'
-    + '<div style="page-break-inside:avoid"><h3>5. Condiciones y cuidados</h3>'
-    + '<p>Para hacer efectiva la garantía, el trabajo debe estar liquidado y la incidencia debe reportarse dentro de la vigencia. Estos cuidados mantienen tu garantía:</p><ul>'
-    + li('Limpia el vidrio con agua y jabón neutro, con un paño suave o microfibra, y sécalo para evitar marcas de sarro.')
-    + li('No uses abrasivos, solventes, cloro ni espátulas sobre el vidrio, los herrajes o el silicón.')
-    + li('Mantén limpios los rieles y los desagües.')
-    + li('No cuelgues objetos del vidrio ni fuerces las puertas.')
-    + li('Avísanos de inmediato ante cualquier filtración, ruido o roce.')
-    + '</ul><p style="margin-top:5px">Esta garantía no sustituye los derechos que la ley otorga al consumidor. Al terminar los 6 meses puedes contratar la <b>Garantía Extendida</b> de 1 año: barrcan.com.mx/pages/garantia-extendida</p></div>'
-    + '<div class="gx-dat"><h3>6. Datos de tu garantía</h3>'
-    + '<table><tr><td class="k">Cliente</td><td>' + esc(cliente) + '</td><td class="k">Folio</td><td>' + esc(folio) + '</td></tr>'
-    + '<tr><td class="k">Producto o trabajo</td><td>' + (desc ? esc(desc) : '') + '</td><td class="k">Fecha de instalación</td><td>' + entGarantiaFechaLarga(fechaIso) + '</td></tr>'
-    + '<tr><td class="k">Vigente hasta (6 meses)</td><td colspan="3"><b>' + entGarantiaFechaLarga(vence) + '</b></td></tr></table>'
-    + '<div class="gx-al"><b>Curado del silicón</b><p>El cliente confirma que fue informado de las 24 horas de curado antes de usar la regadera y de los cuidados de limpieza de esta garantía.</p></div>'
-    + '<div class="gx-fi"><div>Por BarrCan · Mauricio Barrera Espinosa</div><div>Por el cliente · ' + esc(cliente) + '</div></div></div>'
-    + '<div class="gx-pie">BarrCan · Privada Santa Cruz 23, Col. San Simón Ticumac, Benito Juárez, CDMX · WhatsApp 56 1515 8415 · ventas@barrcan.com.mx</div>'
-    + '</div>';
-}
-
 async function entGenerarReporteInstalacion() {
   var cliente   = (document.getElementById('ent-cliente') || {}).value || '';
   var desc      = (document.getElementById('ent-desc')    || {}).value || '';
@@ -5306,6 +5248,10 @@ async function entGenerarReporteInstalacion() {
         + '</tr></thead><tbody>' + piezasRows + '</tbody></table>';
     }
 
+    // v3.69.0: firma electrónica de la garantía (liga pública, como la del presupuesto).
+    var garTokenInst = '';
+    if (!stand) { try { garTokenInst = await entGarantiaRegistrar(folio, cliente.trim(), (document.getElementById('ent-tel')||{}).value || '', direccion, desc.trim(), fecha); } catch (eGar) { console.warn('[BarrCan] garantía: no se creó la liga de firma', eGar); } }
+    var garLigaInst = garTokenInst ? ('https://barrcan.github.io/barrcan-app/firmar_garantia.html?t=' + garTokenInst) : '';
     var htmlReporte = '<!DOCTYPE html><html><head><meta charset="UTF-8">'
       + '<meta name="viewport" content="width=device-width,initial-scale=1">'
       + '<style>*{box-sizing:border-box}@page{size:letter;margin:7mm 8mm}body{font-family:Arial,sans-serif;padding:0;max-width:700px;margin:0 auto;color:#1B3A5C}'
@@ -5355,7 +5301,8 @@ async function entGenerarReporteInstalacion() {
       + '</div>'
       + '<div style="margin-top:20px;padding:10px;background:#F8F9FA;border-radius:6px;font-size:11px;color:#9CA3AF;text-align:center">Generado por BarrCan PWA &bull; ' + new Date().toLocaleString('es-MX') + '</div>'
       + '</div>'
-      + (stand ? '' : entGarantiaHoja(cliente.trim(), folio, fecha, desc.trim()))
+      + (stand ? '' : BCGarantia.hoja({ cliente: cliente.trim(), folio: folio, fechaIso: fecha, desc: desc.trim(), liga: garLigaInst,
+          firma: (!ENT_SIN_ENCARGADO && firmaCli) ? { png: firmaCli, nombre: cliente.trim(), fecha: new Date().toLocaleString('es-MX') } : null }))
       + '</body></html>';
 
     // Guardar en Supabase: el HTML del comprobante (con fotos y firmas en
@@ -5490,7 +5437,7 @@ async function entGenerarReporteInstalacion() {
     var postOv   = document.getElementById('ent-post-ov');
     var postFol  = document.getElementById('ent-post-folio');
     var postEst  = document.getElementById('ent-post-estado');
-    if (postOv)  { postOv.style.display  = 'flex'; postOv.dataset.folio = folio || ''; postOv.dataset.url = reporteUrl || ''; postOv.dataset.tel = payload.tel || ''; }
+    if (postOv)  { postOv.style.display  = 'flex'; postOv.dataset.folio = folio || ''; postOv.dataset.url = reporteUrl || ''; postOv.dataset.tel = payload.tel || ''; postOv.dataset.gtoken = garTokenInst || ''; var bG = document.getElementById('ent-post-btn-gar'); if (bG) bG.style.display = garTokenInst ? 'block' : 'none'; }
     if (postFol) postFol.textContent   = folio;
     if (postEst) {
       postEst.innerHTML = guardadoOk
