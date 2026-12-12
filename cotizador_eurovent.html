@@ -3537,7 +3537,7 @@ function sb(){
 }
 
 // ── Funciones auxiliares (del app base) ───────────────────────
-const APP_VERSION = 'v1.8.8'; // v1.8.7 (11-oct-2026): visita técnica previa suma $500 (antes $1,000)
+const APP_VERSION = 'v1.8.9'; // v1.8.7 (11-oct-2026): visita técnica previa suma $500 (antes $1,000)
 function cfg(id) { return parseFloat(document.getElementById(id)?.value) || 0; }
 // "Supremo" = únicamente MAU, igual que en barrcan_brain.html (nivelAcceso).
 // Por defecto (sin sesión, error de lectura, etc.) se asume NO supremo —
@@ -3774,7 +3774,7 @@ function renderResultado(r) {
           <div class="desglose-header">🛡️ Desglose Garantía</div>
           <div class="desglose-row"><span>Costo del producto</span><span>$${fmt(g.gtiaCostoCancel)}</span></div>
           <div class="desglose-row"><span>Prima (${porcLabel})</span><span>$${fmt(g.precioFinal)}</span></div>
-          <div class="desglose-row"><span>Deducible por evento</span><span>$${fmt(g.gtiaDeducible)}</span></div>
+          <div class="desglose-row"><span>Deducible (solo vidrio) por incidencia</span><span>$${fmt(g.gtiaDeducible)}</span></div>
           <div class="desglose-row"><span>Límite de responsabilidad</span><span>$${fmt(g.gtiaCostoCancel)}</span></div>
           <div class="desglose-row total-row"><span>PRIMA A PAGAR</span><span>$${fmt(g.precioFinal)}</span></div>
         </div>
@@ -3785,8 +3785,12 @@ function renderResultado(r) {
         <div class="wizard-card fade-in" style="margin-top:12px;background:rgba(27,58,92,0.04)">
           <div style="font-size:11px;color:var(--gray-400);line-height:1.6">
             <div>📋 Máx. 2 intervenciones de MO en CDMX y Área Metropolitana</div>
-            <div>🔑 Deducible aplica por cada evento de reclamación</div>
-            ${g.id === 'GTIA_PREMIUM' ? '<div>🌍 Cubre daños por sismo, temblor e inundación (solo vidrio templado)</div>' : ''}
+            <div>🔑 Deducible solo en vidrio, por cada incidencia. Carretillas, herrajes y sellos: sin deducible</div>
+            <div>🪟 Estándar: 1 pieza de vidrio por vigencia</div>
+            <div>🧽 Incluye 1 visita anual: limpieza profunda, ajuste de herrajes y revisión de sellado</div>
+            <div>💲 Prima mínima: $990</div>
+            <div>⏳ Vigencia: 1 año desde que termina la garantía base (6 meses tras la instalación)</div>
+            ${g.id === 'GTIA_PREMIUM' ? '<div>🌍 Sismo, temblor e inundación: todas las piezas de vidrio afectadas, hasta 50% del costo del cancel por evento</div>' : ''}
           </div>
         </div>
       </div>` + snPromptCarrito();

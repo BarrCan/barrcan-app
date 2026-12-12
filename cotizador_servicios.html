@@ -2654,7 +2654,7 @@ const DB = {
       id:"MANT_CANCEL_SELLADO", nombre:"Sellado y Silicón Cancel Baño", serie:"Mantenimiento", emoji:"🔒",
       categorias:['bano'],
       tipo:"Servicio", esServicio:true, precioBase:450, unidad:'pieza',
-      desc:'Retiro de silicón viejo y aplicación de silicón neutro perimetral. Garantía de impermeabilidad 1 año.',
+      desc:'Retiro de silicón viejo y aplicación de silicón neutro perimetral. Garantía de 6 meses sobre el sellado. Después de aplicarlo, 24 horas de curado sin mojar.',
       holgura:0, factorGIF:1.15, perfiles:{}, herrajes:[], formulas:{cortes:[],vidrio:{}}
     },
     {
@@ -4174,7 +4174,7 @@ function sb(){
 }
 
 // ── Funciones auxiliares (del app base) ───────────────────────
-const APP_VERSION = 'v1.22.2';
+const APP_VERSION = 'v1.22.3';
 function cfg(id) { return parseFloat(document.getElementById(id)?.value) || 0; }
 // "Supremo" = únicamente MAU, igual que en barrcan_brain.html (nivelAcceso).
 // Por defecto (sin sesión, error de lectura, etc.) se asume NO supremo —

@@ -1,4 +1,5 @@
-// BARRCAN · modulos/garantia_hoja.js · v1.0 (2026-12-11)
+// BARRCAN · modulos/garantia_hoja.js · v1.1 (2026-12-12) - agrega exclusión de hongo/moho en el silicón
+// (v1.0 2026-12-11)
 // Hoja de Garantía de 6 meses (HTML). La usan entregas.html (última página del Reporte de Instalación)
 // y firmar_garantia.html (firma electrónica del cliente). Texto = doc "Garantía BarrCan — 6 meses".
 (function(){
@@ -64,6 +65,7 @@ function hoja(o) {
     + li('Productos químicos, solventes o limpiadores abrasivos.')
     + li('Reparaciones, modificaciones o retiros hechos por personal ajeno a BarrCan.')
     + li('Humedad que venga de muros, losa, tubería o de la edificación.')
+    + li('Hongo o moho en el silicón por humedad, poca ventilación o falta de limpieza.')
     + li('Fuerza mayor: sismo, inundación, incendio, vandalismo y robo.')
     + li('Desgaste normal por uso, rayones leves, manchas y cambio de color por exposición.')
     + li('Vidrio con orilla o canto dañado que no se reportó al recibir el trabajo.')
