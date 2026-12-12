@@ -64,14 +64,16 @@
 // v18 (08-oct-2026): precarga los logos (assets/logo-icono.jpg, logo-oficial.jpg).
 // v19 (11-oct-2026): se quita modulos/alupol_cor_luj_2h.js de la precarga (Corredizo Lujo eliminado).
 // v20 (14-oct-2026): páginas con parámetros sin señal (hoja de orden en blanco), página amable sin conexión y precarga de acceso.js.
+// v40 (12-dic-2026): garantía de cancel existente (inspección + recargo, cotizador_servicios v1.23.0, firmar_inspeccion v1.0, garantia_hoja v1.2).
 // v39 (12-dic-2026): garantías unificadas (6 meses base; extendida 10%/20% mín $990) en barrcan_app v36.3.0, cotizadores español/nacional/eurovent/servicios; garantia_hoja v1.1 (moho).
 // v38 (11-dic-2026): firma electrónica de la garantía (firmar_garantia.html v1.0, modulos/garantia_hoja.js, entregas v3.69.0).
 // v21 (14-oct-2026): librería de la base y html2pdf en caché propia que sobrevive a las versiones.
-const CACHE_VERSION = 'barrcan-v39'; // subir este número fuerza que TODOS los
+const CACHE_VERSION = 'barrcan-v40'; // subir este número fuerza que TODOS los
 // dispositivos descarten su caché vieja de una vez -- ya no debería
 // hacer falta subirlo por cada arreglo ahora que HTML es Network First,
 // pero sigue disponible por si algún día conviene un reinicio total.
 
+// v40 (12-dic-2026): garantía de cancel existente (inspección + recargo, cotizador_servicios v1.23.0, firmar_inspeccion v1.0, garantia_hoja v1.2).
 // v39 (12-dic-2026): garantías unificadas (6 meses base; extendida 10%/20% mín $990) en barrcan_app v36.3.0, cotizadores español/nacional/eurovent/servicios; garantia_hoja v1.1 (moho).
 // v38 (11-dic-2026): firma electrónica de la garantía (firmar_garantia.html v1.0, modulos/garantia_hoja.js, entregas v3.69.0).
 // v21 (14-oct-2026): LIBRERÍAS EXTERNAS EN CACHÉ PROPIA. Antes la librería de la base (Supabase, la usan 37

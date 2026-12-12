@@ -1,4 +1,5 @@
-// BARRCAN · modulos/garantia_hoja.js · v1.1 (2026-12-12) - agrega exclusión de hongo/moho en el silicón
+// BARRCAN · modulos/garantia_hoja.js · v1.2 (2026-12-12) - acta de inspección (cancel existente)
+// (v1.1 2026-12-12) - agrega exclusión de hongo/moho en el silicón
 // (v1.0 2026-12-11)
 // Hoja de Garantía de 6 meses (HTML). La usan entregas.html (última página del Reporte de Instalación)
 // y firmar_garantia.html (firma electrónica del cliente). Texto = doc "Garantía BarrCan — 6 meses".
@@ -6,6 +7,7 @@
 // ---- Hoja de Garantía de 6 meses (última página del Reporte de Instalación) ----
 // v3.68.0: se agrega al final del reporte de instalación, ya con el cliente, el folio, la fecha de
 // instalación y la fecha de vencimiento (6 meses) llenos. Texto = doc "Garantía BarrCan — 6 meses".
+function esc(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function vence(iso) {
   var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
   if (!m) return '';
@@ -104,5 +106,60 @@ function hoja(o) {
 }
 
 
-window.BCGarantia = { vence: vence, fechaLarga: fechaLarga, hoja: hoja };
+
+// ---- v1.2 (2026-12-12): ACTA DE INSPECCIÓN para Garantía Extendida de CANCEL EXISTENTE ----
+var CRITERIOS = [
+  { id: 'func',   nombre: 'Funcionamiento',            ayuda: 'Desliza, cierra y ajusta sin rozar ni trabarse' },
+  { id: 'herr',   nombre: 'Herrajes',                  ayuda: 'Carretillas, bisagras, jaladeras: desgaste o corrosión' },
+  { id: 'sellos', nombre: 'Sellos, hules y silicón',   ayuda: 'Resecos, con hongo o con filtración' },
+  { id: 'vidrio', nombre: 'Vidrio',                    ayuda: 'Cantos, esquinas, rayones profundos, marca de templado' },
+  { id: 'sarro',  nombre: 'Sarro, sosa y jabón',       ayuda: 'Incrustación en vidrio, rieles y herrajes' },
+  { id: 'inst',   nombre: 'Instalación',               ayuda: 'Nivelación, anclaje y sellado perimetral' }
+];
+var NIVEL = ['0 · Bien', '1 · Desgaste', '2 · Mal'];
+function money(n) { return '$' + Number(n || 0).toLocaleString('es-MX', { maximumFractionDigits: 0 }); }
+function acta(o) {
+  o = o || {};
+  var m = /<style>[\s\S]*?<\/style>/.exec(hoja({}));
+  var css = m ? m[0] : '';
+  var cr = o.criterios || {};
+  var filas = CRITERIOS.map(function (c) {
+    var v = cr[c.id] || { p: 0, n: '' };
+    return '<tr><td class="k">' + esc(c.nombre) + '</td><td>' + NIVEL[v.p] + '</td><td>' + esc(v.n || '') + '</td></tr>';
+  }).join('');
+  var fotos = (o.fotos || []).map(function (f) { return '<img src="' + f + '" style="height:92px;border-radius:6px;border:1px solid #e5e9ef;margin:2px">'; }).join('');
+  return '<div class="gx">' + css
+    + '<div class="gx-top"><div><div class="gx-logo">Barr<span>Can</span></div><div class="gx-sub">Cancelería · Aluminio · Vidrio</div></div>'
+    + '<div class="gx-t">Inspección y Garantía Extendida<small>Cancel existente</small></div></div>'
+    + '<h3 style="border-top:0;margin-top:10px">1. Datos</h3>'
+    + '<table><tr><td class="k">Cliente</td><td>' + esc(o.cliente) + '</td><td class="k">Folio</td><td>' + esc(o.folio) + '</td></tr>'
+    + '<tr><td class="k">Cancel</td><td colspan="3">' + esc(o.producto) + '</td></tr>'
+    + '<tr><td class="k">Domicilio</td><td>' + esc(o.direccion) + '</td><td class="k">Fecha de inspección</td><td>' + fechaLarga(o.fecha) + '</td></tr></table>'
+    + '<h3>2. Resultado de la inspección</h3>'
+    + '<table><tr><th>Revisión</th><th>Calificación</th><th>Observación</th></tr>' + filas + '</table>'
+    + '<p><b>Puntos totales: ' + (o.puntos || 0) + '</b> (cada punto suma 1 % a la prima).</p>'
+    + (o.preexistentes ? '<div class="gx-al"><b>Condiciones que ya existen y NO se cubren</b><p>' + esc(o.preexistentes) + '</p></div>' : '')
+    + (fotos ? '<h3>3. Fotos de la inspección</h3><div>' + fotos + '</div>' : '')
+    + '<h3>' + (fotos ? '4' : '3') + '. Prima de la Garantía Extendida (' + esc(o.plan) + ')</h3>'
+    + '<table><tr><td class="k">Costo de reposición del cancel</td><td>' + money(o.costo) + '</td></tr>'
+    + '<tr><td class="k">Porcentaje aplicado</td><td>' + o.porcBase + ' % base + 8 % por cancel existente + ' + (o.puntos || 0) + ' % por inspección = <b>' + o.porcTotal + ' %</b></td></tr>'
+    + '<tr><td class="k">Prima (mínimo $990)</td><td>' + money(o.prima) + '</td></tr>'
+    + (o.creditoVisita ? '<tr><td class="k">Crédito por visita de inspección</td><td>− ' + money(o.creditoVisita) + '</td></tr>' : '')
+    + '<tr><td class="k">Total a pagar</td><td><b>' + money(o.total) + '</b></td></tr></table>'
+    + '<h3>' + (fotos ? '5' : '4') + '. Condiciones especiales de cancel existente</h3><ul>'
+    + '<li>La vigencia es de <b>1 año</b> a partir de la fecha de esta inspección. No existe garantía base previa de BarrCan sobre este cancel.</li>'
+    + '<li>No se cubren las condiciones anotadas en esta acta como existentes. BarrCan puede repararlas con costo antes de iniciar la cobertura.</li>'
+    + '<li>Se excluye la rotura espontánea del vidrio templado. La cobertura de vidrio es de 1 pieza, con el deducible del plan contratado.</li>'
+    + '<li>Aplican las demás condiciones de la Garantía Extendida (deducible solo en vidrio, 1 visita anual de limpieza y revisión, fuerza mayor y desgaste normal fuera de cobertura).</li>'
+    + '<li>Hongo, sarro y suciedad no se cubren; la visita anual incluye su limpieza.</li>'
+    + '</ul>'
+    + '<div class="gx-dat"><div class="gx-fi">'
+    + '<div>' + (o.firmaBarrcan ? '<img src="' + o.firmaBarrcan + '" class="gx-img">' : '<span class="gx-sp"></span>') + '<u>Por BarrCan · Mauricio Barrera Espinosa</u></div>'
+    + '<div>' + (o.firma && o.firma.png ? '<img src="' + o.firma.png + '" class="gx-img">' : '<span class="gx-sp"></span>') + '<u>Por el cliente · ' + esc(o.firma && o.firma.nombre ? o.firma.nombre : o.cliente) + '</u></div></div>'
+    + (o.firma && o.firma.png ? '<p class="gx-ok">✔ Firmada electrónicamente por ' + esc(o.firma.nombre || o.cliente) + (o.firma.fecha ? ' · ' + esc(o.firma.fecha) : '') + (o.firma.hash ? ' · Huella ' + esc(String(o.firma.hash).slice(0, 16)) : '') + '</p>' : '')
+    + '</div>'
+    + '<div class="gx-pie">BarrCan · WhatsApp 56 1515 8415 · ventas@barrcan.com.mx</div></div>';
+}
+
+window.BCGarantia = { vence: vence, fechaLarga: fechaLarga, hoja: hoja, acta: acta, CRITERIOS: CRITERIOS, NIVEL: NIVEL };
 })();

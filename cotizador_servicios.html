@@ -9,6 +9,7 @@
 <script src="modulos/ajuste_hoja.js"></script>
 <script src="modulos/presupuesto_doc.js"></script>
 <script src="modulos/abrir_doc.js"></script>
+<script src="modulos/garantia_hoja.js"></script>
 <!--
   BARRCAN SERVICIOS Y ACCESORIOS v1.18.0
   v1.22.2 - Garantía Extendida: nuevos precios (Estándar 10%, Premium 20%,
@@ -203,6 +204,12 @@
     - Se agregó una verificación automática (script de comparación
       onclick/onchange vs. window.expuestas) para detectar esto antes
       de publicar, no solo revisando a ojo.
+  VERSION : v1.23.0
+  FECHA   : 2026-12-12
+  v1.23.0 - GARANTÍA DE CANCEL EXISTENTE: casilla en el asistente de garantías. Inspección de 6 puntos (0 bien · 1 desgaste · 2 mal)
+    con fotos y preexistentes; prima = % del plan + 8 puntos + 1 por cada punto de inspección (mínimo $990); con 9+ puntos no se
+    ofrece; crédito de $500 si ya se cobró la visita. Guarda el acta en barrcan.inspecciones_garantia y la manda a firma por
+    WhatsApp (firmar_inspeccion.html). Vigencia: 1 año desde la inspección. Arreglo: el aviso de Premium (sismo) nunca salía (g.id → g.sistemaId).
   VERSION : v1.22.0
   FECHA   : 2026-10-23
   v1.22.0 - "Cambio de vidrio (a medida)" ahora sirve para CUALQUIER vidrio: cada ventana lleva su espesor (4, 6, 8,
@@ -2413,6 +2420,21 @@ body{background:var(--off-white)}
         <label class="form-label">Vigencia — inicio (al terminar la garantía base de 6 meses)</label>
         <input type="date" id="gtia-wiz-inicio" class="form-input">
       </div>
+      <label style="display:flex;gap:10px;align-items:center;margin:6px 0;font-size:13px;font-weight:700;color:var(--navy)">
+        <input type="checkbox" id="gtia-wiz-exist" onchange="garantiaExistToggle()" style="width:20px;height:20px">
+        Cancel existente (no lo instaló BarrCan) — requiere inspección
+      </label>
+      <div id="gtia-exist-panel" style="display:none;border:1.5px solid #C8923A;border-radius:10px;padding:10px;margin-top:6px;background:#FFFDF8">
+        <div style="font-size:11.5px;color:var(--gray-400);line-height:1.5;margin-bottom:8px">Recargo base +8 puntos, más 1 punto por cada punto de la inspección (0 bien · 1 desgaste · 2 mal). Con 9 puntos o más no se ofrece: se repara y se vuelve a inspeccionar. La vigencia empieza en la fecha de inspección.</div>
+        <div class="form-group"><label class="form-label">Cliente *</label><input type="text" id="gtia-ex-cliente" class="form-input" placeholder="Nombre del cliente"></div>
+        <div class="form-group"><label class="form-label">Teléfono (para enviar el acta a firma)</label><input type="tel" id="gtia-ex-tel" class="form-input" inputmode="tel" placeholder="10 dígitos"></div>
+        <div class="form-group"><label class="form-label">Domicilio</label><input type="text" id="gtia-ex-dir" class="form-input"></div>
+        <div class="form-group"><label class="form-label">Folio de referencia (opcional)</label><input type="text" id="gtia-ex-folio" class="form-input" placeholder="Se genera automático si lo dejas vacío"></div>
+        <div id="gtia-ex-criterios"></div>
+        <div class="form-group"><label class="form-label">Condiciones que ya existen y NO se cubren</label><textarea id="gtia-ex-pre" class="form-input" rows="3" placeholder="Ej: hongo en silicón inferior, carretilla izquierda desgastada"></textarea></div>
+        <div class="form-group"><label class="form-label">Fotos de la inspección (hasta 4)</label><input type="file" id="gtia-ex-fotos" accept="image/*" capture="environment" multiple onchange="garantiaExistFotos(this)"><div id="gtia-ex-fotos-prev" style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px"></div></div>
+        <label style="display:flex;gap:10px;align-items:center;font-size:12.5px"><input type="checkbox" id="gtia-ex-visita" onchange="garantiaWizActualizar()" style="width:18px;height:18px"> Ya se cobró la visita de inspección ($500): acreditarla a la prima</label>
+      </div>
     </div>
     <div id="gtia-wiz-resultado" class="wizard-card" style="display:none">
       <div class="wizard-title">🛡️ Resumen Garantía</div>
@@ -4174,7 +4196,7 @@ function sb(){
 }
 
 // ── Funciones auxiliares (del app base) ───────────────────────
-const APP_VERSION = 'v1.22.3';
+const APP_VERSION = 'v1.23.0';
 function cfg(id) { return parseFloat(document.getElementById(id)?.value) || 0; }
 // "Supremo" = únicamente MAU, igual que en barrcan_brain.html (nivelAcceso).
 // Por defecto (sin sesión, error de lectura, etc.) se asume NO supremo —
@@ -4424,7 +4446,8 @@ function renderResultado(r) {
         <div class="desglose-card fade-in" style="margin-top:16px">
           <div class="desglose-header">🛡️ Desglose Garantía</div>
           <div class="desglose-row"><span>Costo del producto</span><span>$${fmt(g.gtiaCostoCancel)}</span></div>
-          <div class="desglose-row"><span>Prima (${porcLabel})</span><span>$${fmt(g.precioFinal)}</span></div>
+          <div class="desglose-row"><span>Prima (${porcLabel})</span><span>$${fmt(g.gtiaPrimaBruta != null ? g.gtiaPrimaBruta : g.precioFinal)}</span></div>
+          ${g.gtiaCredito ? `<div class="desglose-row"><span>Crédito por visita de inspección</span><span>−$${fmt(g.gtiaCredito)}</span></div>` : ''}
           <div class="desglose-row"><span>Deducible (solo vidrio) por incidencia</span><span>$${fmt(g.gtiaDeducible)}</span></div>
           <div class="desglose-row"><span>Límite de responsabilidad</span><span>$${fmt(g.gtiaCostoCancel)}</span></div>
           <div class="desglose-row total-row"><span>PRIMA A PAGAR</span><span>$${fmt(g.precioFinal)}</span></div>
@@ -4440,10 +4463,18 @@ function renderResultado(r) {
             <div>🪟 Estándar: 1 pieza de vidrio por vigencia</div>
             <div>🧽 Incluye 1 visita anual: limpieza profunda, ajuste de herrajes y revisión de sellado</div>
             <div>💲 Prima mínima: $990</div>
-            <div>⏳ Vigencia: 1 año desde que termina la garantía base (6 meses tras la instalación)</div>
-            ${g.id === 'GTIA_PREMIUM' ? '<div>🌍 Sismo, temblor e inundación: todas las piezas de vidrio afectadas, hasta 50% del costo del cancel por evento</div>' : ''}
+            ${g.gtiaExistente
+              ? `<div>⏳ Cancel existente: vigencia de 1 año desde la fecha de inspección (sin garantía base previa)</div>
+            <div>🔎 Recargo: +8 puntos por cancel existente + ${g.gtiaPuntos} por inspección. Rotura espontánea de vidrio excluida; condiciones preexistentes no se cubren</div>
+            ${g.gtiaCredito ? `<div>🧾 Crédito por visita de inspección: −$${fmt(g.gtiaCredito)}</div>` : ''}`
+              : '<div>⏳ Vigencia: 1 año desde que termina la garantía base (6 meses tras la instalación)</div>'}
+            ${g.sistemaId === 'GTIA_PREMIUM' ? '<div>🌍 Sismo, temblor e inundación: todas las piezas de vidrio afectadas, hasta 50% del costo del cancel por evento</div>' : ''}
           </div>
         </div>
+        ${g.gtiaExistente ? `<div class="wizard-card fade-in" style="margin-top:12px;border:1.5px solid #C8923A">
+          <div style="font-size:12px;color:var(--navy);margin-bottom:8px">📝 Acta de inspección ${g.inspToken ? 'guardada · folio ' + g.inspFolio : 'NO guardada (sin conexión)'}</div>
+          <button class="btn-calcular" onclick="inspEnviarWA()" style="background:#25D366"><span>✍️</span> Enviar acta a firma (WhatsApp)</button>
+        </div>` : ''}
       </div>` + snPromptCarrito();
     document.getElementById('export-bar').classList.add('visible');
     document.querySelector('.sn-body').style.paddingBottom = '80px';
@@ -5858,6 +5889,8 @@ function garantiaWizReset(sistema) {
   document.getElementById('gtia-wiz-producto').value     = '';
   document.getElementById('gtia-wiz-inicio').value       = fechaLocalISO();
   document.getElementById('gtia-wiz-resultado').style.display = 'none';
+  var _ex = document.getElementById('gtia-wiz-exist'); if (_ex) { _ex.checked = false; document.getElementById('gtia-exist-panel').style.display = 'none'; }
+  GTIA_EX_FOTOS = []; var _fp = document.getElementById('gtia-ex-fotos-prev'); if (_fp) _fp.innerHTML = '';
 }
 
 function garantiaWizActualizar() {
@@ -5865,38 +5898,137 @@ function garantiaWizActualizar() {
   if (costo > 0) garantiaWizCalcPreview(costo);
 }
 
+// v1.23.0 (12-dic-2026): Garantía de CANCEL EXISTENTE: +8 puntos y +1 punto por cada punto de inspección.
+var GTIA_EX_FOTOS = [];
+function garantiaExistActivo() { var e = document.getElementById('gtia-wiz-exist'); return !!(e && e.checked); }
+function garantiaExistToggle() {
+  var on = garantiaExistActivo();
+  document.getElementById('gtia-exist-panel').style.display = on ? 'block' : 'none';
+  var box = document.getElementById('gtia-ex-criterios');
+  if (on && !box.innerHTML) {
+    box.innerHTML = BCGarantia.CRITERIOS.map(function (c) {
+      return '<div class="form-group" style="margin-bottom:8px"><label class="form-label" style="margin-bottom:2px">' + c.nombre + '</label>'
+        + '<div style="font-size:10px;color:var(--gray-400);margin-bottom:3px">' + c.ayuda + '</div>'
+        + '<div style="display:flex;gap:6px"><select id="gtia-ex-p-' + c.id + '" class="form-input" style="flex:0 0 130px" onchange="garantiaWizActualizar()"><option value="0">0 · Bien</option><option value="1">1 · Desgaste</option><option value="2">2 · Mal</option></select>'
+        + '<input type="text" id="gtia-ex-n-' + c.id + '" class="form-input" placeholder="Nota"></div></div>';
+    }).join('');
+  }
+  garantiaWizActualizar();
+}
+function garantiaExistCriterios() {
+  var cr = {}, tot = 0;
+  BCGarantia.CRITERIOS.forEach(function (c) {
+    var p = parseInt((document.getElementById('gtia-ex-p-' + c.id) || {}).value || '0', 10) || 0;
+    cr[c.id] = { p: p, n: ((document.getElementById('gtia-ex-n-' + c.id) || {}).value || '').trim() };
+    tot += p;
+  });
+  return { cr: cr, puntos: tot };
+}
+function garantiaExistFotos(inp) {
+  var files = Array.from(inp.files || []).slice(0, 4 - GTIA_EX_FOTOS.length);
+  files.forEach(function (f) {
+    var rd = new FileReader();
+    rd.onload = function () {
+      var im = new Image();
+      im.onload = function () {
+        var k = Math.min(1, 1024 / Math.max(im.width, im.height)), cv = document.createElement('canvas');
+        cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k);
+        cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+        GTIA_EX_FOTOS.push(cv.toDataURL('image/jpeg', 0.6)); garantiaExistPrev();
+      };
+      im.src = rd.result;
+    };
+    rd.readAsDataURL(f);
+  });
+  inp.value = '';
+}
+function garantiaExistQuitarFoto(i) { GTIA_EX_FOTOS.splice(i, 1); garantiaExistPrev(); }
+function garantiaExistPrev() {
+  document.getElementById('gtia-ex-fotos-prev').innerHTML = GTIA_EX_FOTOS.map(function (f, i) {
+    return '<span style="position:relative"><img src="' + f + '" style="height:60px;border-radius:6px"><b onclick="garantiaExistQuitarFoto(' + i + ')" style="position:absolute;top:-4px;right:-4px;background:#C0392B;color:#fff;border-radius:50%;width:18px;height:18px;text-align:center;font-size:12px;line-height:18px;cursor:pointer">×</b></span>';
+  }).join('');
+}
+// Cálculo único de la prima (nuevo o existente)
+function gtiaCalcPrima(costo) {
+  var S = GTIA_WIZ_SISTEMA, base = S.primaPorc * 100, ex = garantiaExistActivo();
+  var ins = ex ? garantiaExistCriterios() : { cr: {}, puntos: 0 };
+  var total = base + (ex ? 8 + ins.puntos : 0);
+  var prima = Math.max(costo * total / 100, S.primaMin || 0);
+  var credito = (ex && document.getElementById('gtia-ex-visita').checked) ? Math.min(500, prima) : 0;
+  return { existente: ex, porcBase: base, porcTotal: total, puntos: ins.puntos, criterios: ins.cr, prima: prima, credito: credito, neto: prima - credito, bloqueado: ex && ins.puntos >= 9 };
+}
+
 function garantiaWizCalcPreview(costo) {
   if (!GTIA_WIZ_SISTEMA) return;
-  const prima    = Math.max(costo * GTIA_WIZ_SISTEMA.primaPorc, GTIA_WIZ_SISTEMA.primaMin || 0);
+  const K = gtiaCalcPrima(costo);
   const deducible= GTIA_WIZ_SISTEMA.deducible;
   const inicio   = document.getElementById('gtia-wiz-inicio').value;
   const fin      = inicio ? fechaLocalISO(new Date(new Date(inicio).getTime() + 365*24*3600*1000)) : '';
-  const porcLabel= (GTIA_WIZ_SISTEMA.primaPorc * 100) + '%';
   const res = document.getElementById('gtia-wiz-resultado');
   res.style.display = 'block';
   document.getElementById('gtia-wiz-c-prod').textContent   = '$' + fmt(costo);
-  document.getElementById('gtia-wiz-label-prima').textContent = `Prima (${porcLabel})`;
-  document.getElementById('gtia-wiz-c-prima').textContent  = '$' + fmt(prima);
+  document.getElementById('gtia-wiz-label-prima').textContent = K.existente ? `Prima (${K.porcBase}% + 8 + ${K.puntos} pts = ${K.porcTotal}%)` : `Prima (${K.porcBase}%)`;
+  document.getElementById('gtia-wiz-c-prima').textContent  = '$' + fmt(K.prima);
   document.getElementById('gtia-wiz-c-ded').textContent    = '$' + fmt(deducible);
-  document.getElementById('gtia-wiz-c-total').textContent  = '$' + fmt(prima);
+  document.getElementById('gtia-wiz-c-total').textContent  = K.bloqueado ? 'NO SE OFRECE (9+ puntos)' : '$' + fmt(K.neto);
   document.getElementById('gtia-wiz-vigencia').textContent =
     inicio && fin ? `Vigencia: ${inicio} → ${fin}` : '';
 }
 
-function garantiaWizCalcular() {
+function inspToken() {
+  var a = new Uint8Array(24); crypto.getRandomValues(a);
+  return Array.from(a).map(function (x) { return x.toString(36).padStart(2, '0'); }).join('').replace(/[^A-Za-z0-9]/g, '').slice(0, 32);
+}
+async function inspGuardar(d) {
+  if (!navigator.onLine || !sb()) return '';
+  var token = inspToken();
+  var r = await sb().from('inspecciones_garantia').insert({
+    token: token, folio: d.folio, cliente: d.cliente, tel: d.tel || null, direccion: d.dir || null, producto: d.producto || null,
+    plan: d.plan, costo_reposicion: d.costo, prima_porc: d.porcTotal, recargo_base: 8, puntos: d.puntos,
+    criterios: d.criterios, preexistentes: d.pre || null, fotos: d.fotos, prima: d.prima, credito_visita: d.credito, total: d.neto,
+    fecha_inspeccion: d.fecha
+  });
+  if (r.error) throw r.error;
+  return token;
+}
+function inspEnviarWA() {
+  var g = STATE.ultimoResultado || {};
+  if (!g.inspToken) { toast('Sin conexión: el acta no se pudo guardar. Vuelve a calcular con señal.'); return; }
+  var tel = String(g.inspTel || '').replace(/[^0-9]/g, '').slice(-10);
+  var liga = 'https://barrcan.github.io/barrcan-app/firmar_inspeccion.html?t=' + g.inspToken;
+  var t = 'Hola, le compartimos el acta de inspección y la propuesta de Garantía Extendida de su cancel (folio ' + g.inspFolio + '). Ábrala, léala y fírmela con el dedo desde su celular: ' + liga + ' BarrCan - 56-15-15-84-15';
+  window.open('https://wa.me/' + (tel ? '52' + tel : '525615158415') + '?text=' + encodeURIComponent(t), '_blank');
+}
+
+async function garantiaWizCalcular() {
   if (!GTIA_WIZ_SISTEMA) return;
   const costo    = parseFloat(document.getElementById('gtia-wiz-costo').value) || 0;
   const producto = document.getElementById('gtia-wiz-producto').value.trim();
   const inicio   = document.getElementById('gtia-wiz-inicio').value;
   if (!costo) { toast('⚠️ Ingresa el costo del producto'); return; }
   garantiaWizCalcPreview(costo);
-  const prima = Math.max(costo * GTIA_WIZ_SISTEMA.primaPorc, GTIA_WIZ_SISTEMA.primaMin || 0);
+  const K = gtiaCalcPrima(costo);
   const fin   = inicio ? fechaLocalISO(new Date(new Date(inicio).getTime() + 365*24*3600*1000)) : '';
+  let ex = null;
+  if (K.existente) {
+    const cliente = document.getElementById('gtia-ex-cliente').value.trim();
+    if (!cliente) { toast('⚠️ Escribe el nombre del cliente de la inspección'); return; }
+    if (K.bloqueado) { toast('⛔ 9 puntos o más: no se ofrece. Reparar y volver a inspeccionar.'); return; }
+    const folio = document.getElementById('gtia-ex-folio').value.trim() || ('INSP-' + fechaLocalISO().replace(/-/g, '').slice(2) + '-' + Math.floor(100 + Math.random() * 900));
+    const datos = { folio: folio, cliente: cliente, tel: document.getElementById('gtia-ex-tel').value.trim(), dir: document.getElementById('gtia-ex-dir').value.trim(),
+      producto: producto, plan: GTIA_WIZ_SISTEMA.nombre, costo: costo, porcTotal: K.porcTotal, puntos: K.puntos, criterios: K.criterios,
+      pre: document.getElementById('gtia-ex-pre').value.trim(), fotos: GTIA_EX_FOTOS.slice(), prima: K.prima, credito: K.credito, neto: K.neto, fecha: fechaLocalISO() };
+    let token = '';
+    try { token = await inspGuardar(datos); } catch (e) { console.warn('[BarrCan] inspección no guardada', e); toast('⚠️ El acta no se guardó: ' + (e.message || e)); }
+    ex = { token: token, datos: datos };
+  }
   STATE.ultimoResultado = {
-    sistemaId: GTIA_WIZ_SISTEMA.id, sistemaNombre: GTIA_WIZ_SISTEMA.nombre, serie: GTIA_WIZ_SISTEMA.serie, tipo: GTIA_WIZ_SISTEMA.tipo,
+    sistemaId: GTIA_WIZ_SISTEMA.id, sistemaNombre: GTIA_WIZ_SISTEMA.nombre + (K.existente ? ' (cancel existente)' : ''), serie: GTIA_WIZ_SISTEMA.serie, tipo: GTIA_WIZ_SISTEMA.tipo,
     esGarantia: true, gtiaProducto: producto, gtiaCostoCancel: costo,
-    gtiaPrimaPorc: GTIA_WIZ_SISTEMA.primaPorc, gtiaDeducible: GTIA_WIZ_SISTEMA.deducible,
-    gtiaInicio: inicio, gtiaFin: fin, subtotal: prima, gif: 0, precioFinal: prima
+    gtiaPrimaPorc: K.porcTotal / 100, gtiaDeducible: GTIA_WIZ_SISTEMA.deducible,
+    gtiaInicio: inicio, gtiaFin: fin, subtotal: K.neto, gif: 0, precioFinal: K.neto,
+    gtiaExistente: K.existente, gtiaPuntos: K.puntos, gtiaCredito: K.credito, gtiaPrimaBruta: K.prima,
+    inspToken: ex ? ex.token : '', inspTel: ex ? ex.datos.tel : '', inspFolio: ex ? ex.datos.folio : ''
   };
   toast('✅ Garantía calculada');
   renderResultado(STATE.ultimoResultado);
@@ -6361,7 +6493,7 @@ function snGuardarCarritoLocal() {
 function snEtiquetaPieza(r) {
   if (!r) return 'Pieza';
   var varTxt = snFijoVar === 'ftop' ? ' Fijo\u2191' : snFijoVar === 'fbot' ? ' Fijo\u2193' : '';
-  if (r.esGarantia) return 'Garant\u00eda \u00b7 ' + (r.sistemaNombre || '');
+  if (r.esGarantia) return 'Garant\u00eda \u00b7 ' + (r.sistemaNombre || '') + (r.gtiaExistente ? ' \u00b7 ' + (r.gtiaProducto || '') : '');
   if (r.esEspejo) return 'Espejo \u00b7 ' + (r.espFormaLabel || '') + ' ' + (r.espForma === 'circ' ? ('\u00d8' + r.ancho + 'cm') : (r.ancho + '\u00d7' + r.alto + 'cm'));
   if (r.esCubierta) return 'Cubierta de Mesa \u00b7 ' + (r.cmFormaLabel || '') + ' ' + r.m2.toFixed(2) + 'm\u00b2';
   if (r.esServicio && r.etiqueta) return r.etiqueta; // v1.21.0: cada ventana con su nombre
@@ -6835,6 +6967,12 @@ window.servVidrioActualizar = servVidrioActualizar;
 window.servVidrioCalcular = servVidrioCalcular;
 window.garantiaWizActualizar = garantiaWizActualizar;
 window.garantiaWizCalcular = garantiaWizCalcular;
+window.garantiaExistToggle = garantiaExistToggle;   // v1.23.0: cancel existente
+window.garantiaExistFotos = garantiaExistFotos;
+window.garantiaExistQuitarFoto = garantiaExistQuitarFoto;
+window.inspEnviarWA = inspEnviarWA;
+window.gtiaCalcPrima = gtiaCalcPrima;
+window.garantiaWizReset = (typeof garantiaWizReset === 'function') ? garantiaWizReset : undefined;
 window.snRenderPresupuesto = snRenderPresupuesto;
 window.snIrCatalogo = snIrCatalogo;
 window.snSelCliente = snSelCliente;

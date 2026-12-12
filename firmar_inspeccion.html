@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>BarrCan · Firma de acta de inspección</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script>if(!window.supabase){document.write('<script src="https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.min.js"><\/script>');}</script>
+<script src="modulos/garantia_hoja.js"></script>
+<!--
+  BARRCAN · FIRMA DE ACTA DE INSPECCIÓN (garantía de cancel existente) (página pública, sin PIN)
+  VERSION : v1.0 (2026-12-11)
+  v1.0 - El cliente abre firmar_inspeccion.html?t=<código> desde WhatsApp, lee el acta de inspección y la propuesta de Garantía Extendida,
+    escribe su nombre, confirma que fue informado de las 24 h de curado del silicón y firma con el dedo.
+    Se guarda en barrcan.inspecciones_garantia: firmado_at, firmado_por, firma_png, firma_hash (SHA-256 de
+    folio, fecha, calificaciones, puntos, costo, porcentaje y prima del acta) y firma_agente. Misma mecánica que firmar.html.
+-->
+<style>
+  :root{--navy:#1B3A5C;--gold:#C8923A;--gris:#5B6B7A;--verde:#27AE60}
+  *{box-sizing:border-box} body{margin:0;font-family:Arial,sans-serif;background:#F3F5F8;color:var(--navy)}
+  header{background:var(--navy);color:#fff;padding:14px 16px;text-align:center}
+  header b{font-size:17px;letter-spacing:.5px} header div{font-size:11.5px;opacity:.75;margin-top:2px}
+  main{max-width:720px;margin:0 auto;padding:12px}
+  .card{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 5px rgba(0,0,0,.08)}
+  #doc{background:#fff;border:1px solid #E2E7EC;border-radius:10px;padding:2px 4px;max-height:62vh;overflow:auto}
+  #doc .gx{page-break-before:auto!important;padding:6px!important}
+  label{font-size:12.5px;font-weight:700;display:block;margin:10px 0 4px}
+  input[type=text]{width:100%;padding:11px;border:1.5px solid #D5DCE4;border-radius:9px;font-size:15px}
+  #firma{width:100%;height:170px;border:2px dashed #C8923A;border-radius:10px;background:#FFFDF8;touch-action:none;display:block}
+  .acepto{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.4;margin:12px 0}
+  .acepto input{width:22px;height:22px;flex-shrink:0;margin-top:1px}
+  button{width:100%;padding:14px;border:none;border-radius:10px;font-size:15.5px;font-weight:700;cursor:pointer}
+  .b-firma{background:var(--verde);color:#fff} .b-ln{background:#fff;border:1.5px solid #D5DCE4;color:var(--navy);padding:9px;font-size:13px}
+  .b-wa{background:#25D366;color:#fff;margin-top:10px} .b-doc{background:var(--navy);color:#fff;margin-top:10px}
+  .nota{font-size:11.5px;color:var(--gris);line-height:1.45}
+  #msg{text-align:center;padding:40px 16px;color:var(--gris)}
+</style>
+</head>
+<body>
+<header><b>BarrCan</b><div>Cancelería · Aluminio · Vidrio</div></header>
+<main>
+  <div id="msg">Cargando su acta…</div>
+  <div id="contenido" style="display:none">
+    <div class="card">
+      <div class="nota" style="margin-bottom:6px">Acta de inspección · Folio <b id="folio"></b> · <span id="cliente"></span></div>
+      <div id="doc"></div>
+      <div class="nota" style="margin-top:6px">Desliza para leer el acta completa.</div>
+    </div>
+
+    <div class="card" id="panel-firma">
+      <div style="background:#FDF3E7;border-left:5px solid #C8923A;border-radius:8px;padding:9px 12px;font-size:13px;line-height:1.45;margin-bottom:6px">
+        <b>Importante:</b> al firmar usted acepta el resultado de la inspección, las condiciones que ya existen y que no se cubren, y la prima indicada.
+      </div>
+      <label for="nombre">Nombre completo de quien firma</label>
+      <input type="text" id="nombre" autocomplete="name" placeholder="Nombre y apellidos">
+      <label>Firma <span style="font-weight:400;color:var(--gris)">(con el dedo dentro del recuadro)</span></label>
+      <canvas id="firma"></canvas>
+      <button class="b-ln" style="margin-top:6px" onclick="limpiar()">Borrar firma</button>
+      <label class="acepto"><input type="checkbox" id="acepto"> <span>He leído el acta, <b>entiendo que las condiciones que ya existen no se cubren y que la rotura espontánea del vidrio está excluida</b>, y acepto las condiciones y la prima.</span></label>
+      <button class="b-firma" id="btn-firmar" onclick="firmar()">✍️ Firmar acta</button>
+      <div class="nota" style="margin-top:8px">Al firmar se guarda su nombre, su firma, la fecha y hora, y una huella digital del acta que garantiza que no se modificó después.</div>
+    </div>
+
+    <div class="card" id="panel-listo" style="display:none">
+      <div style="text-align:center;font-size:40px">✅</div>
+      <div style="text-align:center;font-size:18px;font-weight:800">¡Acta firmada!</div>
+      <div class="nota" style="text-align:center;margin:4px 0 12px" id="firmado-info"></div>
+      <button class="b-doc" onclick="verFirmada()">📄 Ver / descargar acta firmada</button>
+      <button class="b-wa" onclick="avisar()">📲 Escribir a BarrCan por WhatsApp</button>
+    </div>
+  </div>
+</main>
+<script>
+var SB_URL = 'https://rmngjtzupukhylxlgcww.supabase.co', SB_KEY = 'sb_publishable_udZ-NNvSLrSaDk2dBRPwMg_IQCZ4N2I', _sb = null;
+function sb() { if (!_sb && window.supabase) _sb = window.supabase.createClient(SB_URL, SB_KEY, { db: { schema: 'barrcan' }, auth: { persistSession: false } }); return _sb; }
+var TOKEN = new URLSearchParams(location.search).get('t') || '', G = null, FIRMA_BC = '', hayTrazo = false;
+var WA_BARRCAN = '525615158415';
+function fechaHora(iso) { return new Date(iso).toLocaleString('es-MX', { timeZone: 'America/Mexico_City', dateStyle: 'long', timeStyle: 'short' }); }
+function opciones(conFirma) {
+  var base = G.prima_porc - 8 - (G.puntos || 0);
+  var o = { cliente: G.cliente || '', folio: G.folio, producto: G.producto || '', direccion: G.direccion || '', fecha: G.fecha_inspeccion || '', criterios: G.criterios || {},
+    puntos: G.puntos || 0, preexistentes: G.preexistentes || '', fotos: G.fotos || [], plan: G.plan || '', costo: G.costo_reposicion, porcBase: base, porcTotal: G.prima_porc,
+    prima: G.prima, creditoVisita: G.credito_visita || 0, total: G.total, firmaBarrcan: FIRMA_BC || '' };
+  if (conFirma && G.firmado_at) o.firma = { nombre: G.firmado_por, png: G.firma_png, fecha: fechaHora(G.firmado_at), hash: G.firma_hash };
+  return o;
+}
+function pintar() { document.getElementById('doc').innerHTML = BCGarantia.acta(opciones(true)); }
+async function cargar() {
+  var msg = document.getElementById('msg');
+  if (!/^[A-Za-z0-9]{20,}$/.test(TOKEN)) { msg.innerHTML = '<b>Liga no válida.</b><br>Pida a BarrCan que se la envíe de nuevo.'; return; }
+  try {
+    var r = await sb().from('inspecciones_garantia').select('id,folio,cliente,producto,direccion,plan,costo_reposicion,prima_porc,puntos,criterios,preexistentes,fotos,prima,credito_visita,total,fecha_inspeccion,firmado_at,firmado_por,firma_png,firma_hash').eq('token', TOKEN).limit(1);
+    if (r.error) throw r.error;
+    G = (r.data || [])[0];
+    if (!G) { msg.innerHTML = '<b>Esta acta ya no está disponible.</b><br>Comuníquese con BarrCan: 56 1515 8415'; return; }
+  } catch (e) { msg.innerHTML = '<b>No se pudo cargar el acta.</b><br>Revise su conexión e intente de nuevo.'; return; }
+  document.getElementById('folio').textContent = G.folio;
+  document.getElementById('cliente').textContent = G.cliente || '';
+  document.getElementById('nombre').value = (G.cliente || '').replace(/^(arq|ing|lic|sr|sra|srita)\.?\s+/i, '');
+  msg.style.display = 'none'; document.getElementById('contenido').style.display = 'block';
+  pintar(); prepararLienzo();
+  if (G.firmado_at) mostrarListo();
+}
+var CV, CTX;
+function prepararLienzo() {
+  CV = document.getElementById('firma');
+  var r = CV.getBoundingClientRect(), k = window.devicePixelRatio || 1;
+  CV.width = Math.round(r.width * k); CV.height = Math.round(r.height * k);
+  CTX = CV.getContext('2d'); CTX.scale(k, k); CTX.lineWidth = 2.6; CTX.lineCap = 'round'; CTX.lineJoin = 'round'; CTX.strokeStyle = '#0B2545';
+  var dib = false, ult = null;
+  function pt(e) { var b = CV.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; }
+  CV.addEventListener('pointerdown', function (e) { dib = true; ult = pt(e); CV.setPointerCapture(e.pointerId); });
+  CV.addEventListener('pointermove', function (e) { if (!dib) return; var p = pt(e); CTX.beginPath(); CTX.moveTo(ult.x, ult.y); CTX.lineTo(p.x, p.y); CTX.stroke(); ult = p; hayTrazo = true; });
+  CV.addEventListener('pointerup', function () { dib = false; });
+}
+function limpiar() { CTX.clearRect(0, 0, CV.width, CV.height); hayTrazo = false; }
+async function huella() {
+  var txt = JSON.stringify({ folio: G.folio, fecha: G.fecha_inspeccion, criterios: G.criterios, puntos: G.puntos, pre: G.preexistentes || '', costo: G.costo_reposicion, porc: G.prima_porc, prima: G.prima, credito: G.credito_visita, total: G.total, fotos: (G.fotos || []).length });
+  var b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt));
+  return Array.from(new Uint8Array(b)).map(function (x) { return x.toString(16).padStart(2, '0'); }).join('');
+}
+async function firmar() {
+  var nombre = document.getElementById('nombre').value.trim();
+  if (nombre.length < 4) { alert('Escriba su nombre completo.'); return; }
+  if (!hayTrazo) { alert('Firme dentro del recuadro con el dedo.'); return; }
+  if (!document.getElementById('acepto').checked) { alert('Marque la casilla para confirmar que leyó el acta y sus condiciones.'); return; }
+  var btn = document.getElementById('btn-firmar'); btn.disabled = true; btn.textContent = 'Guardando firma…';
+  try {
+    var datos = { firmado_at: new Date().toISOString(), firmado_por: nombre, firma_png: CV.toDataURL('image/png'), firma_hash: await huella(), firma_agente: navigator.userAgent.slice(0, 300) };
+    var r = await sb().from('inspecciones_garantia').update(datos).eq('token', TOKEN).is('firmado_at', null).select('id');
+    if (r.error) throw r.error;
+    if (!r.data || !r.data.length) throw new Error('Esta acta ya había sido firmada.');
+    Object.assign(G, datos); pintar(); mostrarListo();
+    window.scrollTo({ top: document.getElementById('panel-listo').offsetTop - 10, behavior: 'smooth' });
+  } catch (e) { alert('No se pudo guardar la firma: ' + e.message); btn.disabled = false; btn.textContent = '✍️ Firmar acta'; }
+}
+function mostrarListo() {
+  document.getElementById('panel-firma').style.display = 'none';
+  document.getElementById('panel-listo').style.display = 'block';
+  document.getElementById('firmado-info').textContent = 'Firmada por ' + G.firmado_por + ' · ' + fechaHora(G.firmado_at);
+}
+function avisar() {
+  var t = 'Hola BarrCan, ya firmé el acta de inspección de mi cancel (folio ' + G.folio + ').';
+  window.open('https://wa.me/' + WA_BARRCAN + '?text=' + encodeURIComponent(t), '_blank');
+}
+function verFirmada() {
+  var w = window.open('', '_blank');
+  if (!w) { alert('Permita ventanas emergentes para ver el documento.'); return; }
+  w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>@page{size:letter;margin:7mm 8mm}body{margin:0}</style></head><body>' + BCGarantia.acta(opciones(true)) + '<div style="text-align:center;margin:12px" class="np"><button onclick="window.print()" style="padding:10px 18px;border:0;border-radius:8px;background:#C8923A;color:#fff;font-weight:700">Imprimir / PDF</button></div><style>@media print{.np{display:none}}</style></body></html>');
+  w.document.close();
+}
+setTimeout(function () {
+  var m = document.getElementById('msg');
+  if (m && m.style.display !== 'none' && /Cargando/.test(m.textContent)) {
+    m.innerHTML = '<b>Está tardando más de lo normal.</b><br>Revise su señal e intente de nuevo, o ábrala en Chrome/Safari.<br><br>'
+      + '<button onclick="location.reload()" style="padding:10px 16px;border:0;border-radius:8px;background:#1B2A4A;color:#fff;font-weight:700">Reintentar</button>';
+  }
+}, 15000);
+cargar();
+</script>
+</body>
+</html>
