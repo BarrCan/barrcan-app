@@ -5452,7 +5452,7 @@ function sb(){
 }
 
 // ── Funciones auxiliares (del app base) ───────────────────────
-const APP_VERSION = 'v3.8.6'; // v3.8.5 (03-nov-2026): pesos de hoja de Panorama 3 ventana corregidos (ver encabezado). v3.8.3 (14-oct-2026): tela negra del mosquitero a $80/m (costo confirmado por Mau; la v3.8.2 la había bajado por error a $8)
+const APP_VERSION = 'v3.8.7'; // v3.8.7 (13-dic-2026): FIX cantidad de felpa/empaque/vinil: las fórmulas con '/1000' (mm) dividían L y H entre 1000 dos veces (felpa ≈ 0 o negativa); ahora se evalúan bien y el costo de esos materiales sí entra al precio. v3.8.5 (03-nov-2026): pesos de hoja de Panorama 3 ventana corregidos (ver encabezado). v3.8.3 (14-oct-2026): tela negra del mosquitero a $80/m (costo confirmado por Mau; la v3.8.2 la había bajado por error a $8)
 function cfg(id) { return parseFloat(document.getElementById(id)?.value) || 0; }
 // "Supremo" = únicamente MAU, igual que en barrcan_brain.html (nivelAcceso).
 // Por defecto (sin sesión, error de lectura, etc.) se asume NO supremo —
@@ -5886,7 +5886,7 @@ function calcular() {
   const herrajesCalc = sistema.herrajes.map(h => {
     let cant;
     if (typeof h.cant === 'string') {
-      cant = eval(h.cant.replace('perimetro', perimetroM.toFixed(3)).replace('H', (H/1000)).replace('L', (L/1000)));
+      cant = eval(h.cant.replace('perimetro', perimetroM.toFixed(3)).replace(/\bH\b/g, h.cant.indexOf('/1000') >= 0 ? H : (H/1000)).replace(/\bL\b/g, h.cant.indexOf('/1000') >= 0 ? L : (L/1000)));
     } else {
       cant = h.cant;
     }

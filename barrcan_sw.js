@@ -68,7 +68,7 @@
 // v39 (12-dic-2026): garantías unificadas (6 meses base; extendida 10%/20% mín $990) en barrcan_app v36.3.0, cotizadores español/nacional/eurovent/servicios; garantia_hoja v1.1 (moho).
 // v38 (11-dic-2026): firma electrónica de la garantía (firmar_garantia.html v1.0, modulos/garantia_hoja.js, entregas v3.69.0).
 // v21 (14-oct-2026): librería de la base y html2pdf en caché propia que sobrevive a las versiones.
-const CACHE_VERSION = 'barrcan-v41'; // subir este número fuerza que TODOS los
+const CACHE_VERSION = 'barrcan-v42'; // subir este número fuerza que TODOS los
 // dispositivos descarten su caché vieja de una vez -- ya no debería
 // hacer falta subirlo por cada arreglo ahora que HTML es Network First,
 // pero sigue disponible por si algún día conviene un reinicio total.

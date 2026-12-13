@@ -7,6 +7,17 @@
 <title>BarrCan · Materiales</title>
 <!--
   BARRCAN · MODULO: MATERIALES (standalone)
+  VERSION : v1.1
+  FECHA   : 2026-12-13
+  v1.1 - LIGAR y APARTAR:
+    - "Ligar": cada herraje del cotizador (CAR-2000...) se liga una sola
+      vez con su clave real de bodega (tabla herrajes_ligas); desde
+      entonces se descuenta solo. Al ligar sugiere por texto.
+    - "Apartar en bodega": aparta barras, sobrantes y herrajes para
+      esos folios (tabla reservas_material + cantidad_reservada de
+      inventario_materiales) para que otra obra no los use. Se puede
+      recalcular o liberar cuando quieras; lo apartado por TUS folios
+      no cuenta como ocupado al recalcular.
   VERSION : v1.0
   FECHA   : 2026-12-13
   v1.0 - Construcción inicial. Lista consolidada de materiales para
@@ -28,7 +39,7 @@
       qué cantidades se ven dudosas.
     - Lista de compras por proveedor (último proveedor de cada clave):
       copiar, WhatsApp o imprimir.
-    SOLO LEE: no reserva ni descuenta inventario (eso sería una v1.1).
+    (v1.0 solo leía; desde v1.1 puede apartar material y ligar claves.)
 -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <style>
@@ -149,7 +160,7 @@ function sb() {
   }
   return _sbClient;
 }
-var APP_VERSION = 'v1.0';
+var APP_VERSION = 'v1.1';
 var SYNC = { online: navigator.onLine };
 function matConn() { var b = document.getElementById('conn-status'); if (b) b.textContent = (SYNC.online ? 'Online' : 'Offline') + ' · ' + APP_VERSION; }
 window.addEventListener('online',  function() { SYNC.online = true;  matConn(); });
@@ -171,6 +182,11 @@ var INV = [];        // inventario_materiales
 var SEL = {};        // id -> true
 var FILTRO = 'prod'; // prod | act | todos
 var ULTIMO = null;   // último cálculo (para exportar)
+var LIGAS = {};      // 'cod|desc' normalizado -> {clave_base, descripcion_inv}
+var RESERV = [];     // reservas_material activas
+var LIGA_CAND = [];  // candidatos del panel Ligar
+function matLigaKey(cod, desc) { return norm(cod) + '|' + norm(desc); }
+function matPropias(folios) { var m = {}; RESERV.forEach(function(r) { if (folios[r.folio]) m[r.inventario_id] = (m[r.inventario_id] || 0) + (parseFloat(r.cantidad) || 0); }); return m; }
 
 var ESTADOS_EXCL = { declinado:1, entregado:1, liquidado:1, cancelado:1 };
 var MODULOS_EXCL = { interno:1, garantias:1 };
@@ -204,7 +220,11 @@ async function matCargar(forzar) {
       .order('fecha_compra', { ascending: false }).limit(3000);
     if (r2.error) throw r2.error;
     INV = r2.data || [];
-    try { localStorage.setItem('barrcan_mat_pres', JSON.stringify(PRES)); localStorage.setItem('barrcan_mat_inv', JSON.stringify(INV)); } catch (e) {}
+    var r3 = await sb().from('herrajes_ligas').select('cod,descr_norm,clave_base,descripcion_inv');
+    LIGAS = {}; (r3.data || []).forEach(function(l) { LIGAS[l.cod + '|' + l.descr_norm] = l; });
+    var r4 = await sb().from('reservas_material').select('id,folio,tipo,inventario_id,clave,color,descripcion,cantidad,estado').eq('estado', 'activa');
+    RESERV = r4.data || [];
+    try { localStorage.setItem('barrcan_mat_pres', JSON.stringify(PRES)); localStorage.setItem('barrcan_mat_inv', JSON.stringify(INV)); localStorage.setItem('barrcan_mat_ligas', JSON.stringify(LIGAS)); localStorage.setItem('barrcan_mat_reserv', JSON.stringify(RESERV)); } catch (e) {}
     matRenderFolios();
     if (forzar) toast('Datos actualizados');
   } catch (e) {
@@ -216,6 +236,8 @@ async function matCargar(forzar) {
 function matCargarLocal() {
   try { PRES = JSON.parse(localStorage.getItem('barrcan_mat_pres') || '[]'); } catch (e) { PRES = []; }
   try { INV = JSON.parse(localStorage.getItem('barrcan_mat_inv') || '[]'); } catch (e) { INV = []; }
+  try { LIGAS = JSON.parse(localStorage.getItem('barrcan_mat_ligas') || '{}'); } catch (e) { LIGAS = {}; }
+  try { RESERV = JSON.parse(localStorage.getItem('barrcan_mat_reserv') || '[]'); } catch (e) { RESERV = []; }
 }
 
 // ── Lista de presupuestos ────────────────────────────────────────
@@ -250,8 +272,9 @@ function matRenderFolios() {
     var tag = con === pz.length && pz.length ? '<span class="tag ok">desglose completo</span>'
       : con ? '<span class="tag no">desglose parcial ' + con + '/' + pz.length + '</span>'
       : '<span class="tag no">sin desglose</span>';
+    var apart = RESERV.some(function(x) { return x.folio === r.folio; }) ? '<span class="tag ok">📌 apartado</span>' : '';
     return '<label class="folio-row"><input type="checkbox" ' + (SEL[r.id] ? 'checked' : '') + ' onchange="matToggle(\'' + r.id + '\', this.checked)">' +
-      '<div><div><span class="folio-num">' + esc(r.folio) + '</span><span class="tag est">' + esc(String(r.estado).replace('_', ' ')) + '</span>' + tag + '</div>' +
+      '<div><div><span class="folio-num">' + esc(r.folio) + '</span><span class="tag est">' + esc(String(r.estado).replace('_', ' ')) + '</span>' + tag + apart + '</div>' +
       '<div class="folio-sub">' + esc(r.cliente || '') + ' · ' + esc((r.descripcion || '').slice(0, 70)) + '</div></div></label>';
   }).join('');
 }
@@ -288,8 +311,8 @@ function matContribuciones(row) {
 // Barras: primero sobrantes y barras en bodega; luego barras nuevas
 function matEmpacar(cortes, barraMm, kerf, despunte, offcuts, barrasStock) {
   var bins = [], k;
-  offcuts.forEach(function(o) { bins.push({ cap: o.mm - 0, usado: 0, cortes: [], tipo: 'sobrante', etq: 'Sobrante ' + fmt(o.mm / 1000, 2) + ' m' }); });
-  for (k = 0; k < barrasStock; k++) bins.push({ cap: barraMm - despunte, usado: 0, cortes: [], tipo: 'bodega', etq: 'Barra de bodega' });
+  offcuts.forEach(function(o) { bins.push({ cap: o.mm - 0, usado: 0, cortes: [], tipo: 'sobrante', src: o.id, etq: 'Sobrante ' + fmt(o.mm / 1000, 2) + ' m' }); });
+  for (k = 0; k < barrasStock.length; k++) bins.push({ cap: barraMm - despunte, usado: 0, cortes: [], tipo: 'bodega', src: barrasStock[k].id, etq: 'Barra de bodega' });
   var fuera = [];
   cortes.slice().sort(function(a, b) { return b.mm - a.mm; }).forEach(function(c) {
     var need = c.mm + kerf, placed = false, i;
@@ -305,43 +328,47 @@ function matEmpacar(cortes, barraMm, kerf, despunte, offcuts, barrasStock) {
   return { bins: bins, fuera: fuera };
 }
 
-function matInvAluminio(clave, color, folios) {
+function matFechaAsc(a, b) { return String(a.fecha_compra || '') < String(b.fecha_compra || '') ? -1 : 1; }
+function matInvAluminio(clave, color, folios, propias) {
   var rows = INV.filter(function(r) {
     return r.tipo === 'ALUMINIO' && String(r.clave_cuprum || '').trim() === clave && r.estado === 'Disponible' &&
       (!r.folio_obra || folios[r.folio_obra]);
-  });
-  var exact = 0, generico = 0, offcuts = [], precio = null, prov = null;
+  }).sort(matFechaAsc);
+  var unidades = [], generico = 0, offcuts = [], precio = null, prov = null;
   rows.forEach(function(r) {
-    var disp = (parseFloat(r.cantidad) || 0) - (parseFloat(r.cantidad_reservada) || 0);
-    if (precio == null && r.precio_compra) { precio = parseFloat(r.precio_compra); prov = r.proveedor; }
+    var disp = (parseFloat(r.cantidad) || 0) - (parseFloat(r.cantidad_reservada) || 0) + (propias[r.id] || 0);
+    if (r.precio_compra && parseFloat(r.precio_compra) > 0) { precio = parseFloat(r.precio_compra); prov = r.proveedor; }
     var cOk = (String(r.color || '').toUpperCase() === color);
     var cGen = colorGenerico(r.color);
     if (!(cOk || cGen)) return;
     var esTramo = (r.tipo_tramo && /tramo|sobrante/i.test(r.tipo_tramo)) || (r.longitud_m && parseFloat(r.longitud_m) > 0 && parseFloat(r.longitud_m) < 6.09);
+    var nUn = Math.floor(Math.max(0, disp) + 1e-9);
     if (cOk) {
-      if (esTramo) { for (var j = 0; j < Math.round(disp); j++) offcuts.push({ mm: parseFloat(r.longitud_m) * 1000 }); }
-      else exact += Math.max(0, disp);
-    } else if (cGen && !esTramo) generico += Math.max(0, disp);
+      for (var j = 0; j < nUn; j++) { if (esTramo) offcuts.push({ mm: parseFloat(r.longitud_m) * 1000, id: r.id }); else unidades.push({ id: r.id }); }
+    } else if (cGen && !esTramo) generico += nUn;
   });
-  // precio/proveedor de cualquier fila con esa clave aunque no esté disponible
   if (precio == null) {
     var any = INV.filter(function(r) { return r.tipo === 'ALUMINIO' && String(r.clave_cuprum || '').trim() === clave && r.precio_compra; })[0];
     if (any) { precio = parseFloat(any.precio_compra); prov = any.proveedor; }
   }
-  return { exact: Math.floor(exact + 1e-9), generico: Math.floor(generico + 1e-9), offcuts: offcuts, precio: precio, prov: prov };
+  return { exact: unidades.length, unidades: unidades, generico: generico, offcuts: offcuts, precio: precio, prov: prov };
 }
 
 var TIPOS_HERRAJE = { HERRAJES:1, TORNILLOS:1, CONSUMIBLE:1, ACERO_INOX:1 };
-function matInvHerraje(cod, desc, folios) {
-  var codN = norm(cod);
-  var disponibles = INV.filter(function(r) { return TIPOS_HERRAJE[r.tipo] && r.estado === 'Disponible' && (!r.folio_obra || folios[r.folio_obra]); });
-  var exactos = codN && codN !== '—' ? disponibles.filter(function(r) { return norm(r.clave_base) === codN; }) : [];
-  var stock = 0, precio = null, prov = null;
-  exactos.forEach(function(r) { stock += Math.max(0, (parseFloat(r.cantidad) || 0) - (parseFloat(r.cantidad_reservada) || 0)); });
-  var hist = INV.filter(function(r) { return codN && norm(r.clave_base) === codN && r.precio_compra; })[0];
+function matInvHerraje(cod, desc, folios, propias) {
+  var liga = LIGAS[matLigaKey(cod, desc)];
+  var claveN = liga ? norm(liga.clave_base) : norm(cod);
+  var disponibles = INV.filter(function(r) { return TIPOS_HERRAJE[r.tipo] && r.estado === 'Disponible' && (!r.folio_obra || folios[r.folio_obra]); }).sort(matFechaAsc);
+  var exactos = claveN ? disponibles.filter(function(r) { return norm(r.clave_base) === claveN; }) : [];
+  var stock = 0, rows = [], precio = null, prov = null;
+  exactos.forEach(function(r) {
+    var d = Math.max(0, (parseFloat(r.cantidad) || 0) - (parseFloat(r.cantidad_reservada) || 0) + (propias[r.id] || 0));
+    stock += d; rows.push({ id: r.id, disp: d });
+  });
+  var hist = INV.filter(function(r) { return claveN && norm(r.clave_base) === claveN && r.precio_compra; })[0];
   if (hist) { precio = parseFloat(hist.precio_compra); prov = hist.proveedor; }
   var posible = null;
-  if (!exactos.length) {
+  if (!exactos.length && !liga) {
     var toks = norm(desc).split(' ').filter(function(t) { return t.length >= 4; });
     var best = 0;
     disponibles.forEach(function(r) {
@@ -350,7 +377,7 @@ function matInvHerraje(cod, desc, folios) {
       if (hits >= 2 && hits > best) { best = hits; posible = r; }
     });
   }
-  return { stock: stock, exacto: exactos.length > 0, precio: precio, prov: prov, posible: posible };
+  return { stock: stock, rows: rows, exacto: exactos.length > 0, ligada: !!liga, claveLigada: liga ? liga.clave_base : null, precio: precio, prov: prov, posible: posible };
 }
 
 function matCalcular() {
@@ -364,6 +391,7 @@ function matCalcular() {
   var despunte = parseFloat(document.getElementById('p-despunte').value) || 0;
   var holgura = document.getElementById('p-holgura').checked;
   var folios = {}; filas.forEach(function(r) { folios[r.folio] = true; });
+  var propias = matPropias(folios);
 
   var alu = {}, vidrio = {}, herr = {}, sinDesglose = [], dudosas = [], conDesglose = 0;
 
@@ -406,12 +434,14 @@ function matCalcular() {
       (r.bom || []).forEach(function(h) { lineas.push({ cod: h.cod, desc: h.desc, cant: parseFloat(h.qty) || 0 }); });
       lineas.forEach(function(h) {
         var key = norm(h.cod) + '|' + norm(h.desc);
-        var g = herr[key] || (herr[key] = { cod: h.cod, desc: h.desc, total: 0, minimo: 0, manual: manual, folios: {} });
+        var g = herr[key] || (herr[key] = { cod: h.cod, desc: h.desc, total: 0, minimo: 0, manual: manual, folios: {}, pf: {} });
         var tot = h.cant * mult;
         g.total += tot;
         var base = h.cant / 1.15;
         var conHolg = !manual && base >= 0.99 && Math.abs(base - Math.round(base)) < 0.01;
         g.minimo += (conHolg ? Math.round(base) : h.cant) * mult;
+        var pf = g.pf[row.folio] || (g.pf[row.folio] = { tot: 0, min: 0 });
+        pf.tot += tot; pf.min += (conHolg ? Math.round(base) : h.cant) * mult;
         if (conHolg) g.hayHolgura = true;
         g.folios[row.folio] = true;
         if (h.cant < 0.5 && !manual) { g.dudosa = true; dudosas.push({ folio: row.folio, desc: h.desc, cant: h.cant }); }
@@ -421,25 +451,44 @@ function matCalcular() {
 
   // ── Aluminio: empacar y descontar bodega ──
   var aluRes = Object.keys(alu).map(function(k) {
-    var g = alu[k], inv = matInvAluminio(g.clave, g.color, folios);
-    var emp = matEmpacar(g.cortes, barraMm, kerf, despunte, inv.offcuts, inv.exact);
+    var g = alu[k], inv = matInvAluminio(g.clave, g.color, folios, propias);
+    var emp = matEmpacar(g.cortes, barraMm, kerf, despunte, inv.offcuts, inv.unidades);
     var nuevas = emp.bins.filter(function(b) { return b.tipo === 'nueva'; }).length;
     var usadasBodega = emp.bins.filter(function(b) { return b.tipo === 'bodega' && b.cortes.length; }).length;
-    var sinEmp = matEmpacar(g.cortes, barraMm, kerf, despunte, [], 0).bins.length;
+    var sinEmp = matEmpacar(g.cortes, barraMm, kerf, despunte, [], []).bins.length;
     var invDesc = INV.filter(function(r) { return r.tipo === 'ALUMINIO' && String(r.clave_cuprum || '').trim() === g.clave && r.descripcion; })[0];
     return { g: g, inv: inv, emp: emp, nuevas: nuevas, usadasBodega: usadasBodega, ocupa: sinEmp, desc: (invDesc && invDesc.descripcion) || g.nombre };
   }).sort(function(a, b) { return a.g.clave < b.g.clave ? -1 : 1; });
 
   // ── Herrajes ──
   var herrRes = Object.keys(herr).map(function(k) {
-    var g = herr[k], inv = matInvHerraje(g.cod, g.desc, folios);
+    var g = herr[k], inv = matInvHerraje(g.cod, g.desc, folios, propias);
     var necesito = Math.ceil((holgura ? g.total : g.minimo) - 1e-9);
     var comprar = Math.max(0, necesito - Math.floor(inv.stock + 1e-9));
     return { g: g, inv: inv, necesito: necesito, comprar: comprar };
   }).sort(function(a, b) { return (a.g.desc || '') < (b.g.desc || '') ? -1 : 1; });
 
+  // ── Plan de apartado (lo que saldría de bodega) ──
+  var plan = [];
+  aluRes.forEach(function(x) {
+    x.emp.bins.forEach(function(b) {
+      if ((b.tipo === 'bodega' || b.tipo === 'sobrante') && b.cortes.length) plan.push({ folio: b.cortes[0].folio, tipo: 'ALUMINIO', inventario_id: b.src, clave: x.g.clave, color: x.g.color, descripcion: String(x.desc).slice(0, 60), cantidad: 1 });
+    });
+  });
+  herrRes.forEach(function(x) {
+    var tomar = Math.min(Math.floor(x.inv.stock + 1e-9), x.necesito);
+    if (!x.inv.exacto || tomar <= 0) return;
+    var rowsL = x.inv.rows.map(function(r) { return { id: r.id, disp: r.disp }; });
+    Object.keys(x.g.pf).forEach(function(fo) {
+      var need = Math.min(Math.ceil((holgura ? x.g.pf[fo].tot : x.g.pf[fo].min) - 1e-9), tomar);
+      for (var i = 0; i < rowsL.length && need > 0; i++) {
+        var t = Math.min(Math.floor(rowsL[i].disp + 1e-9), need);
+        if (t > 0) { plan.push({ folio: fo, tipo: 'HERRAJE', inventario_id: rowsL[i].id, clave: x.inv.claveLigada || x.g.cod, color: null, descripcion: String(x.g.desc).slice(0, 60), cantidad: t }); rowsL[i].disp -= t; need -= t; tomar -= t; }
+      }
+    });
+  });
   var vidList = Object.keys(vidrio).map(function(k) { return vidrio[k]; });
-  ULTIMO = { filas: filas, alu: aluRes, herr: herrRes, vid: vidList, sin: sinDesglose, dudosas: dudosas, barraMm: barraMm };
+  ULTIMO = { filas: filas, alu: aluRes, herr: herrRes, vid: vidList, sin: sinDesglose, dudosas: dudosas, barraMm: barraMm, plan: plan, folios: folios };
   matRenderResultado(conDesglose);
   setTimeout(function() { var el = document.getElementById('resultado'); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50);
 }
@@ -515,18 +564,26 @@ function matRenderResultado(conDesglose) {
   if (!U.herr.length) h += '<div class="empty" style="padding:12px">Sin herrajes en los presupuestos seleccionados.</div>';
   else {
     h += '<table><thead><tr><th>Herraje</th><th class="n">Ocupas</th><th class="n">Bodega</th><th class="n">Comprar</th></tr></thead><tbody>';
-    U.herr.forEach(function(x) {
-      var bod = x.inv.exacto ? fmt(x.inv.stock, 0) : '<span class="small">no ligado</span>';
+    U.herr.forEach(function(x, hi) {
+      var bod = x.inv.exacto ? fmt(x.inv.stock, 0) + (x.inv.ligada ? '<br><a href="#" class="small" onclick="matDesligar(' + hi + ');return false">✓ ligado · quitar</a>' : '') : '<a href="#" class="small" style="color:var(--blue);font-weight:700" onclick="matAbrirLigar(' + hi + ');return false">' + (x.inv.ligada ? 'ligado, sin stock' : 'Ligar') + '</a>';
       var pos = (!x.inv.exacto && x.inv.posible) ? '<br><span class="small">¿será ' + esc(x.inv.posible.clave_base) + ' · ' + esc(String(x.inv.posible.descripcion).slice(0, 30)) + ' (' + fmt(x.inv.posible.cantidad, 0) + ' en bodega)? — no se descontó</span>' : '';
       var nota = (x.g.hayHolgura && !document.getElementById('p-holgura').checked) ? '<br><span class="small">sin holgura 15% del catálogo</span>' : '';
       h += '<tr><td>' + (x.g.cod && x.g.cod !== '—' ? '<span class="clave">' + esc(x.g.cod) + '</span> ' : '') + esc(x.g.desc) + pos + nota + '</td>' +
         '<td class="n">' + fmt(x.necesito, 0) + '</td><td class="n">' + bod + '</td>' +
         '<td class="n ' + (x.g.dudosa ? 'comprar' : (x.comprar ? 'comprar' : 'sobra')) + '">' + (x.g.dudosa && !x.comprar ? 'revisar' : (x.comprar || 'OK')) + '</td></tr>';
     });
-    h += '</tbody></table><div class="small" style="margin-top:6px">Las claves del cotizador (CAR-2000, etc.) no son las del proveedor, por eso la mayoría sale "no ligado": se compara contra bodega solo cuando la clave coincide exacta. Con "no ligado", revisa en bodega a mano.</div>';
+    h += '</tbody></table><div class="small" style="margin-top:6px">Las claves del cotizador (CAR-2000, etc.) no son las del proveedor. Toca <b>Ligar</b> una sola vez por herraje y desde entonces se descuenta de bodega solo. Sin ligar, revisa en bodega a mano.</div>';
   }
   h += '</div>';
 
+  var nAl = U.plan.filter(function(p) { return p.tipo === 'ALUMINIO'; }).length;
+  var nHe = U.plan.filter(function(p) { return p.tipo === 'HERRAJE'; }).reduce(function(a, p) { return a + p.cantidad; }, 0);
+  var propiasN = RESERV.filter(function(r) { return U.folios[r.folio]; }).length;
+  h += '<div class="card noprint"><div class="sec-h">📌 Bodega</div>' +
+    '<div style="font-size:12.5px;color:var(--gray-600)">' + (U.plan.length ? 'Al apartar saldrían de lo disponible: <b>' + nAl + '</b> barra(s)/sobrante(s) de aluminio y <b>' + fmt(nHe, 0) + '</b> pza de herrajes ligados. Otra obra ya no los verá como libres.' : 'Con lo calculado no hay nada en bodega que apartar.') +
+    (propiasN ? '<br>Ya tienes <b>' + propiasN + '</b> renglón(es) apartados para estos folios (no cuentan como ocupados en el cálculo).' : '') + '</div>' +
+    '<div class="btn-row">' + (U.plan.length ? '<button class="btn btn-p" onclick="matApartar()">📌 Apartar en bodega</button>' : '') +
+    (propiasN ? '<button class="btn btn-s" onclick="matLiberar()">↩︎ Liberar apartados</button>' : '') + '</div></div>';
   h += '<div class="btn-row noprint"><button class="btn btn-p" onclick="matCopiar()">📋 Copiar lista de compras</button>' +
     '<button class="btn btn-s" onclick="matWhats()">💬 WhatsApp</button><button class="btn btn-s" onclick="window.print()">🖨️ Imprimir</button></div>';
   document.getElementById('resultado').innerHTML = h;
@@ -564,6 +621,123 @@ function matCopiar() {
 }
 function matWhats() { window.open('https://wa.me/?text=' + encodeURIComponent(matTextoCompras()), '_blank'); }
 
+// ── Ligar herraje del cotizador con clave de bodega ──────────────
+function matAbrirLigar(hi) {
+  var x = ULTIMO.herr[hi]; if (!x) return;
+  var ov = document.getElementById('liga-ov');
+  if (!ov) { ov = document.createElement('div'); ov.id = 'liga-ov'; ov.style.cssText = 'position:fixed;inset:0;background:#fff;z-index:800;overflow-y:auto;padding:16px'; document.body.appendChild(ov); }
+  ov.dataset.hi = hi;
+  ov.innerHTML = '<div style="max-width:700px;margin:0 auto"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b style="font-size:15px">Ligar con bodega</b><button class="btn btn-s" style="padding:6px 12px" onclick="matCerrarLigar()">Cerrar</button></div>' +
+    '<div class="warn"><b>' + esc(x.g.cod && x.g.cod !== '—' ? x.g.cod + ' · ' : '') + esc(x.g.desc) + '</b><br>Elige a qué pieza de tu bodega corresponde. Se guarda y no vuelves a hacerlo.</div>' +
+    '<input type="text" id="liga-q" placeholder="Buscar por clave o descripción…" value="' + esc(x.g.desc) + '" oninput="matBuscarLigar()" style="width:100%;padding:10px;border:1.5px solid var(--gray-200);border-radius:8px;font-size:14px;margin-bottom:8px">' +
+    '<div id="liga-res"></div></div>';
+  matBuscarLigar();
+}
+function matCerrarLigar() { var ov = document.getElementById('liga-ov'); if (ov) ov.remove(); }
+function matBuscarLigar() {
+  var q = norm((document.getElementById('liga-q') || {}).value || ''), toks = q.split(' ').filter(function(t) { return t.length >= 3; });
+  var porClave = {};
+  INV.forEach(function(r) {
+    if (!TIPOS_HERRAJE[r.tipo] || r.estado !== 'Disponible') return;
+    var k = r.clave_base || ''; if (!k) return;
+    var o = porClave[k] || (porClave[k] = { clave: k, desc: r.descripcion, stock: 0, tipo: r.tipo });
+    o.stock += Math.max(0, (parseFloat(r.cantidad) || 0) - (parseFloat(r.cantidad_reservada) || 0));
+  });
+  var lst = Object.keys(porClave).map(function(k) {
+    var o = porClave[k], txt = norm(o.clave + ' ' + o.desc), hits = 0;
+    toks.forEach(function(t) { if (txt.indexOf(t) >= 0) hits++; });
+    o.hits = hits; return o;
+  }).filter(function(o) { return !toks.length || o.hits > 0; }).sort(function(a, b) { return b.hits - a.hits || b.stock - a.stock; }).slice(0, 30);
+  LIGA_CAND = lst;
+  document.getElementById('liga-res').innerHTML = lst.length ? lst.map(function(o, i) {
+    return '<div class="folio-row" style="cursor:pointer" onclick="matLigar(' + i + ')"><div style="flex:1"><span class="clave">' + esc(o.clave) + '</span> ' + esc(String(o.desc).slice(0, 60)) +
+      '<div class="folio-sub">' + esc(o.tipo) + ' · en bodega: <b>' + fmt(o.stock, 0) + '</b></div></div><b style="color:var(--blue)">Elegir</b></div>';
+  }).join('') : '<div class="empty">Sin coincidencias. Prueba con otra palabra.</div>';
+}
+async function matLigar(i) {
+  var c = LIGA_CAND[i], hi = parseInt(document.getElementById('liga-ov').dataset.hi, 10), x = ULTIMO.herr[hi];
+  if (!c || !x) return;
+  var cod = norm(x.g.cod), dn = norm(x.g.desc);
+  LIGAS[cod + '|' + dn] = { cod: cod, descr_norm: dn, clave_base: c.clave, descripcion_inv: c.desc };
+  try { localStorage.setItem('barrcan_mat_ligas', JSON.stringify(LIGAS)); } catch (e) {}
+  if (sb() && SYNC.online) {
+    var r = await sb().from('herrajes_ligas').upsert({ cod: cod, descr_norm: dn, clave_base: c.clave, descripcion_inv: c.desc }, { onConflict: 'cod,descr_norm' });
+    if (r.error) { toast('Quedó en este teléfono, pero no se guardó en la nube'); console.warn(r.error); }
+    else toast('Ligado ✓');
+  } else toast('Ligado en este teléfono (sin señal)');
+  matCerrarLigar(); matCalcular();
+}
+async function matDesligar(hi) {
+  var x = ULTIMO.herr[hi]; if (!x) return;
+  var cod = norm(x.g.cod), dn = norm(x.g.desc);
+  delete LIGAS[cod + '|' + dn];
+  try { localStorage.setItem('barrcan_mat_ligas', JSON.stringify(LIGAS)); } catch (e) {}
+  if (sb() && SYNC.online) await sb().from('herrajes_ligas').delete().eq('cod', cod).eq('descr_norm', dn);
+  toast('Liga quitada'); matCalcular();
+}
+
+// ── Apartar / liberar material de bodega ─────────────────────────
+async function matLiberarFolios(foliosArr) {
+  var rs = await sb().from('reservas_material').select('id,inventario_id,cantidad').eq('estado', 'activa').in('folio', foliosArr);
+  if (rs.error) throw rs.error;
+  var filas = rs.data || [], porInv = {};
+  filas.forEach(function(f) { porInv[f.inventario_id] = (porInv[f.inventario_id] || 0) + (parseFloat(f.cantidad) || 0); });
+  var ids = Object.keys(porInv);
+  if (ids.length) {
+    var cur = await sb().from('inventario_materiales').select('id,cantidad_reservada').in('id', ids);
+    if (cur.error) throw cur.error;
+    for (var i = 0; i < (cur.data || []).length; i++) {
+      var r = cur.data[i], nuevo = Math.max(0, (parseFloat(r.cantidad_reservada) || 0) - porInv[r.id]);
+      var u = await sb().from('inventario_materiales').update({ cantidad_reservada: nuevo }).eq('id', r.id);
+      if (u.error) throw u.error;
+    }
+    var u2 = await sb().from('reservas_material').update({ estado: 'liberada', liberada_at: new Date().toISOString() }).in('id', filas.map(function(f) { return f.id; }));
+    if (u2.error) throw u2.error;
+  }
+  return filas.length;
+}
+async function matApartar() {
+  if (!ULTIMO || !ULTIMO.plan.length) return;
+  if (!sb() || !SYNC.online) { toast('Apartar necesita conexión'); return; }
+  var foliosArr = Object.keys(ULTIMO.folios);
+  if (!confirm('¿Apartar en bodega el material de ' + foliosArr.length + ' presupuesto(s)? Lo que ya tenías apartado para ellos se reemplaza por este cálculo.')) return;
+  try {
+    await matLiberarFolios(foliosArr);
+    var agr = {};
+    ULTIMO.plan.forEach(function(p) {
+      var k = p.folio + '|' + p.inventario_id;
+      if (!agr[k]) agr[k] = { folio: p.folio, tipo: p.tipo, inventario_id: p.inventario_id, clave: p.clave, color: p.color, descripcion: p.descripcion, cantidad: 0 };
+      agr[k].cantidad += p.cantidad;
+    });
+    var lst = Object.keys(agr).map(function(k) { return agr[k]; });
+    var porInv = {}; lst.forEach(function(a) { porInv[a.inventario_id] = (porInv[a.inventario_id] || 0) + a.cantidad; });
+    var ids = Object.keys(porInv);
+    var cur = await sb().from('inventario_materiales').select('id,cantidad,cantidad_reservada').in('id', ids);
+    if (cur.error) throw cur.error;
+    for (var i = 0; i < cur.data.length; i++) {
+      var r = cur.data[i], nuevo = Math.min(parseFloat(r.cantidad) || 0, (parseFloat(r.cantidad_reservada) || 0) + porInv[r.id]);
+      var u = await sb().from('inventario_materiales').update({ cantidad_reservada: nuevo }).eq('id', r.id);
+      if (u.error) throw u.error;
+    }
+    var ins = await sb().from('reservas_material').insert(lst);
+    if (ins.error) throw ins.error;
+    toast('📌 Apartado: ' + lst.length + ' renglón(es)');
+    await matCargar(false); matCalcular();
+  } catch (e) { console.warn(e); toast('No se pudo apartar: ' + (e.message || e)); }
+}
+async function matLiberar() {
+  if (!ULTIMO) return;
+  if (!sb() || !SYNC.online) { toast('Liberar necesita conexión'); return; }
+  if (!confirm('¿Liberar todo lo apartado para estos presupuestos?')) return;
+  try {
+    var n = await matLiberarFolios(Object.keys(ULTIMO.folios));
+    toast('Liberado: ' + n + ' renglón(es)');
+    await matCargar(false); matCalcular();
+  } catch (e) { console.warn(e); toast('No se pudo liberar: ' + (e.message || e)); }
+}
+
+window.matAbrirLigar = matAbrirLigar; window.matCerrarLigar = matCerrarLigar; window.matBuscarLigar = matBuscarLigar;
+window.matLigar = matLigar; window.matDesligar = matDesligar; window.matApartar = matApartar; window.matLiberar = matLiberar;
 window.matCargar = matCargar; window.matSetFiltro = matSetFiltro; window.matToggle = matToggle;
 window.matCalcular = matCalcular; window.matCopiar = matCopiar; window.matWhats = matWhats;
 
