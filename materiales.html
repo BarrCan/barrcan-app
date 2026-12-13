@@ -7,6 +7,9 @@
 <title>BarrCan · Materiales</title>
 <!--
   BARRCAN · MODULO: MATERIALES (standalone)
+  VERSION : v1.2
+  FECHA   : 2026-12-13
+  v1.2 - La holgura de 15% del catálogo solo se detecta en cantidades con decimales (2.3, 18.4); un entero como 23 pijas de instalación ya no se reduce por error.
   VERSION : v1.1
   FECHA   : 2026-12-13
   v1.1 - LIGAR y APARTAR:
@@ -160,7 +163,7 @@ function sb() {
   }
   return _sbClient;
 }
-var APP_VERSION = 'v1.1';
+var APP_VERSION = 'v1.2';
 var SYNC = { online: navigator.onLine };
 function matConn() { var b = document.getElementById('conn-status'); if (b) b.textContent = (SYNC.online ? 'Online' : 'Offline') + ' · ' + APP_VERSION; }
 window.addEventListener('online',  function() { SYNC.online = true;  matConn(); });
@@ -438,7 +441,7 @@ function matCalcular() {
         var tot = h.cant * mult;
         g.total += tot;
         var base = h.cant / 1.15;
-        var conHolg = !manual && base >= 0.99 && Math.abs(base - Math.round(base)) < 0.01;
+        var conHolg = !manual && base >= 0.99 && Math.abs(base - Math.round(base)) < 0.01 && Math.abs(h.cant - Math.round(h.cant)) > 0.001;
         g.minimo += (conHolg ? Math.round(base) : h.cant) * mult;
         var pf = g.pf[row.folio] || (g.pf[row.folio] = { tot: 0, min: 0 });
         pf.tot += tot; pf.min += (conHolg ? Math.round(base) : h.cant) * mult;
