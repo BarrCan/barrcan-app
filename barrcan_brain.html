@@ -6,7 +6,8 @@
 <title>BarrCan &middot; Portal</title>
 <!--
   BARRCAN · PORTAL MAESTRO (barrcan_brain.html)
-  VERSION : v2.37
+  VERSION : v2.38
+  v2.38 - ALERTA DÍAS SIN CAPTURAR (solo Mau): lista por técnico los días de los últimos 14 sin registro o sin cerrar; tocar la fecha abre la captura de ese día y 😴 lo marca como descanso (también "Todos descanso"). Un técnico sin actividad en 45 días no se revisa.
   v2.37 - FIX actividades repetidas: los reportes detectados (visitas/instalaciones) se volvían a ofrecer y a guardar cada vez porque los folios "A, B" no coincidían; ahora se comparan uno a uno, el botón se oculta al guardar, y no se guarda un bloque idéntico (doble toque).
   v2.36 - Actividades del día: botón "😴 Día de descanso" en el aviso de ayer y en la captura retroactiva; guarda un solo bloque y cierra el día.
   FECHA   : 2026-12-13
@@ -752,6 +753,16 @@ h1,h2,.serif{font-family:'Playfair Display',Georgia,serif}
     <button type="button" onclick="raDespues()" style="width:100%;margin-top:8px;padding:8px;background:none;border:1.5px solid #DDD9D2;border-radius:8px;color:#5F5E5A;font-size:11.5px;cursor:pointer">Después</button>
   </div>
 
+  <div id="alerta-dias-pendientes" style="display:none;margin:14px 16px 0;background:#fff;border-radius:12px;border:1.5px solid rgba(231,76,60,.35);padding:14px 16px">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+      <span style="font-size:16px">📅</span>
+      <span id="dp-titulo" style="font-size:12.5px;font-weight:700;color:#1B3A5C">Días sin capturar</span>
+    </div>
+    <div style="font-size:11.5px;color:#888;margin-bottom:10px">Toca la fecha para capturar ese día, o 😴 si fue descanso. Se revisan los últimos 14 días.</div>
+    <div id="dp-lista"></div>
+    <button type="button" onclick="dpPosponer()" style="width:100%;margin-top:8px;padding:8px;background:none;border:1.5px solid #DDD9D2;border-radius:8px;color:#5F5E5A;font-size:11.5px;cursor:pointer">Después (hoy)</button>
+  </div>
+
   <div class="portal-content">
 
     <div class="grupo-titulo" data-grupo-roles="supremo,admin">📋 Ventas &amp; Cotizadores</div>
@@ -888,7 +899,7 @@ function sb(){
 }
 function toast(msg,dur){dur=dur||2800;var el=document.getElementById('_toast');if(!el){el=document.createElement('div');el.id='_toast';el.style.cssText='position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#1B3A5C;color:#fff;padding:10px 18px;border-radius:20px;font-size:13px;z-index:9999;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90vw;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.3)';document.body.appendChild(el);}el.textContent=msg;el.style.opacity='1';clearTimeout(el._t);el._t=setTimeout(function(){el.style.opacity='0';},dur);}
 
-var APP_VERSION = 'v2.37';
+var APP_VERSION = 'v2.38';
 var USUARIOS = [];
 var USUARIO_SEL = null;   // el que se está tratando de loguear
 var PIN_BUFFER = '';
@@ -1515,6 +1526,7 @@ async function chCargarTecnicosReales() {
 
 function chCerrar() {
   document.getElementById('modal-captura-historica').style.display = 'none';
+  if (typeof dpVerificar === 'function') { try { localStorage.getItem('dp_pospuesto') !== _fechaLocalHoy() && dpVerificar(); } catch (e) {} } // v2.38: actualiza la alerta de días sin capturar
 }
 
 function chRenderChips() {
@@ -2125,6 +2137,104 @@ function raDespues() {
   document.getElementById('recordatorio-actividades').style.display = 'none';
 }
 
+// ── v2.38: alerta de días sin capturar (solo Mau) ───────────────
+// Revisa los últimos 14 días de cada técnico activo que tenga actividad reciente (últimos 45 días) y marca como pendiente
+// todo día sin registro o sin cerrar (un día de descanso cuenta como capturado).
+var DP_PENDIENTES = []; // [{id, nombre, fechas:[...]}]
+function dpFechaISO(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function dpEtiqueta(f) { return new Date(f + 'T00:00:00').toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' }); }
+
+async function dpVerificar() {
+  try {
+    if (!USUARIO_SEL || USUARIO_SEL.id !== 'MAU' || !sb()) return;
+    if (localStorage.getItem('dp_pospuesto') === _fechaLocalHoy()) return;
+    var hoy = new Date();
+    var desde = new Date(hoy); desde.setDate(desde.getDate() - 14);
+    var desdeRec = new Date(hoy); desdeRec.setDate(desdeRec.getDate() - 45);
+    var rt = await sb().from('tecnicos').select('tecnico_id_login,nombre_completo').eq('activo', true).eq('eliminado', false);
+    if (rt.error) throw rt.error;
+    var tecs = (rt.data || []).filter(function(t) { return t.tecnico_id_login; });
+    if (!tecs.length) return;
+    var ids = tecs.map(function(t) { return t.tecnico_id_login; });
+    var re = await sb().from('tecnico_entradas_dia').select('tecnico_id,fecha,cerrado,bloques').in('tecnico_id', ids).gte('fecha', dpFechaISO(desdeRec));
+    if (re.error) throw re.error;
+    var porTec = {};
+    (re.data || []).forEach(function(r) { (porTec[r.tecnico_id] = porTec[r.tecnico_id] || []).push(r); });
+    var hoyISO = _fechaLocalHoy(), ini = dpFechaISO(desde);
+    DP_PENDIENTES = [];
+    tecs.forEach(function(t) {
+      var regs = porTec[t.tecnico_id_login] || [];
+      if (!regs.length) return; // sin actividad reciente (o nunca registrado): no se le reclama
+      var completos = {};
+      regs.forEach(function(r) { if (r.cerrado && (r.bloques || []).length) completos[r.fecha] = true; });
+      var primero = regs.map(function(r) { return r.fecha; }).sort()[0];
+      var fechas = [];
+      for (var i = 1; i <= 14; i++) { // ayer hacia atrás (hoy todavía no se cierra)
+        var d = new Date(hoy); d.setDate(d.getDate() - i);
+        var f = dpFechaISO(d);
+        if (f < ini || f < primero || f >= hoyISO) continue;
+        if (!completos[f]) fechas.push(f);
+      }
+      if (fechas.length) DP_PENDIENTES.push({ id: t.tecnico_id_login, nombre: t.nombre_completo, fechas: fechas });
+    });
+    dpPintar();
+  } catch (e) { console.warn('[BarrCan] No se pudo revisar días sin capturar:', e.message); }
+}
+
+function dpPintar() {
+  var box = document.getElementById('alerta-dias-pendientes');
+  var total = DP_PENDIENTES.reduce(function(a, p) { return a + p.fechas.length; }, 0);
+  if (!total) { box.style.display = 'none'; return; }
+  document.getElementById('dp-titulo').textContent = total + (total === 1 ? ' día sin capturar' : ' días sin capturar');
+  document.getElementById('dp-lista').innerHTML = DP_PENDIENTES.map(function(p) {
+    var chips = p.fechas.map(function(f) {
+      return '<span style="display:inline-flex;margin:0 6px 6px 0;border:1.5px solid #DDD9D2;border-radius:18px;overflow:hidden">'
+        + '<button type="button" onclick="dpAbrir(\'' + p.id + '\',\'' + f + '\')" style="padding:7px 10px;background:#fff;border:none;font-size:11.5px;color:#1B3A5C;cursor:pointer">' + dpEtiqueta(f) + '</button>'
+        + '<button type="button" onclick="dpDescanso(\'' + p.id + '\',[\'' + f + '\'])" title="Día de descanso" style="padding:7px 9px;background:#F4F1EA;border:none;border-left:1.5px solid #DDD9D2;font-size:12px;cursor:pointer">😴</button></span>';
+    }).join('');
+    var todos = p.fechas.length > 1 ? '<button type="button" onclick="dpDescanso(\'' + p.id + '\',' + JSON.stringify(p.fechas).replace(/"/g, '&quot;') + ')" style="margin-top:2px;padding:5px 10px;background:none;border:1px dashed #C8923A;border-radius:14px;font-size:11px;color:#8A6A2A;cursor:pointer">😴 Todos descanso</button>' : '';
+    return '<div style="margin-bottom:10px"><div style="font-size:12px;font-weight:700;color:#1B3A5C;margin-bottom:6px">' + esc(p.nombre) + ' <span style="font-weight:400;color:#C0392B">· ' + p.fechas.length + '</span></div>' + chips + todos + '</div>';
+  }).join('');
+  box.style.display = 'block';
+}
+
+function dpPosponer() {
+  try { localStorage.setItem('dp_pospuesto', _fechaLocalHoy()); } catch (e) {}
+  document.getElementById('alerta-dias-pendientes').style.display = 'none';
+}
+
+async function dpAbrir(tecId, fecha) {
+  chAbrir();
+  await chCargarTecnicosReales();
+  document.getElementById('ch-tecnico').value = tecId;
+  document.getElementById('ch-fecha').value = fecha;
+  chVerificarExistente();
+}
+
+async function dpDescanso(tecId, fechas) {
+  var p = DP_PENDIENTES.filter(function(x) { return x.id === tecId; })[0];
+  if (!p) return;
+  if (fechas.length > 1 && !confirm('¿Marcar ' + fechas.length + ' días como descanso para ' + p.nombre + '?')) return;
+  var guardadas = [];
+  try {
+    for (var i = 0; i < fechas.length; i++) {
+      var f = fechas[i];
+      var ex = await sb().from('tecnico_entradas_dia').select('id,bloques').eq('tecnico_id', tecId).eq('fecha', f).limit(1);
+      if (ex.error) throw ex.error;
+      var reg = ex.data && ex.data[0];
+      if (reg && (reg.bloques || []).length && !confirm(p.nombre + ' ya tiene actividades el ' + dpEtiqueta(f) + '. ¿Reemplazarlas por Día de descanso?')) continue;
+      var bloque = { categoria: 'descanso', actividades: ['Día de descanso'], folio_obra: null, otro_detalle: null, origen: 'manual' };
+      var res = await sb().from('tecnico_entradas_dia').upsert({ tecnico_id: tecId, tecnico_nombre: p.nombre, fecha: f, bloques: [bloque], cerrado: true, es_eventual: false }, { onConflict: 'tecnico_id,fecha' });
+      if (res.error) throw res.error;
+      guardadas.push(f);
+    }
+    p.fechas = p.fechas.filter(function(f) { return guardadas.indexOf(f) < 0; });
+    DP_PENDIENTES = DP_PENDIENTES.filter(function(x) { return x.fechas.length; });
+    dpPintar();
+    if (guardadas.length) toast('😴 ' + guardadas.length + (guardadas.length === 1 ? ' día' : ' días') + ' de descanso: ' + p.nombre);
+  } catch (e) { alert('No se pudo guardar: ' + e.message); }
+}
+
 function registrarEntradaDelDia() {
   if (!USUARIO_SEL || !USUARIO_SEL.id || !sb()) return;
   var hoy = new Date();
@@ -2144,6 +2254,7 @@ function entrarAlPortal() {
   localStorage.setItem('barrcan_usuario_activo', JSON.stringify({ id: USUARIO_SEL.id, nombre: USUARIO_SEL.apodo || USUARIO_SEL.nombre, rol: USUARIO_SEL.rol, fechaSesion: _fechaLocalHoy() }));
   registrarEntradaDelDia(); // hora de "inicio de día" -- automática, no invasiva
   raVerificarDiaPendiente(); // recordatorio de actividades del día anterior, si aplica
+  dpVerificar(); // v2.38: alerta de días sin capturar (solo Mau)
   document.getElementById('pantalla-login').style.display = 'none';
   document.getElementById('pantalla-pin').style.display = 'none';
   document.getElementById('portal-avatar').style.background = (USUARIO_SEL.color || '#2E6DA4') + '33';
