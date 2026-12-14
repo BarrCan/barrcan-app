@@ -11,7 +11,8 @@
 <script src="modulos/presupuesto_doc.js"></script>
 <!--
   BARRCAN · MÓDULO: HISTORIAL (standalone)
-  VERSIÓN : v3.36.0
+  VERSIÓN : v3.36.1
+  v3.36.1 - FIX: al quitar un concepto del presupuesto (ej. un espejo) el Monto y el Saldo ahora bajan solos; antes solo se ajustaban al quitar un descuento (CACN-204C).
   v3.36.0 - OPCIONES ALTERNATIVAS: cada concepto lleva un selector Común / Opción 1 / 2 / 3. Las opciones NO se suman: el documento muestra cada una con
     su total y su calendario de pagos, y el Monto del presupuesto es el de la Opción 1 (o el de la elegida) hasta que el cliente elija en la liga de
     firma. El descuento con opciones es en % y se aplica a cada opción por separado. Columna nueva: presupuestos_atrasados.opcion_elegida.
@@ -1779,7 +1780,7 @@ window.addEventListener('offline', function() {
 
 // detectarConexion: igual que en la app principal
 // registra listeners Y actualiza el badge inmediatamente
-var APP_VERSION = 'v3.36.0';
+var APP_VERSION = 'v3.36.1';
 function detectarConexion() {
   var badge = document.getElementById('conn-status');
   if (badge) badge.textContent = (navigator.onLine ? 'Online' : 'Offline-First') + ' · ' + APP_VERSION;
@@ -3298,11 +3299,19 @@ function presDescuentoAplicar() {
 }
 
 function presConceptoQuitar(idx) {
-  if (!confirm('¿Quitar este concepto del presupuesto? Recuerda ajustar el Monto/Saldo si hace falta.')) return;
+  if (!confirm('¿Quitar este concepto del presupuesto? El Monto y el Saldo se ajustan solos.')) return;
   var tQuit = obraTrasladoDe(PRES_CONCEPTOS[idx]);
   var pQuit = PRES_CONCEPTOS[idx];
+  var habiaOpciones = presHayOpciones();
   PRES_CONCEPTOS.splice(idx, 1);
-  if (pQuit && pQuit.resultado && pQuit.resultado.tipo === 'descuento') obraAjustarMonto(-(parseFloat(pQuit.precio) || 0)); // v3.35.0: al quitar el descuento el Monto regresa
+  // v3.36.1: al quitar CUALQUIER concepto el Monto baja su precio (antes solo se ajustaba con el descuento y el Saldo se quedaba igual).
+  // Un descuento tiene precio negativo, así que al quitarlo el Monto sube de regreso (v3.35.0).
+  if (pQuit && !habiaOpciones) obraAjustarMonto(-(parseFloat(pQuit.precio) || 0));
+  else if (habiaOpciones && !presHayOpciones()) { // ya no quedan opciones: el Monto es la suma de lo que queda
+    var mq = document.getElementById('pres-monto');
+    mq.value = Math.round(PRES_CONCEPTOS.reduce(function(a, c) { return a + (parseFloat(c.precio) || 0); }, 0));
+    presMontoCambio();
+  }
   if (tQuit > 0) OBRA_QUITADOS++; // v3.33.0: se va con su parte del traslado
   presOpcionesRecalcMonto(); // v3.36.0
   presDibujarConceptos();
