@@ -10,6 +10,8 @@
 <script src="modulos/garantia_hoja.js"></script>
 <!--
   BARRCAN &middot; MODULO: ENTREGAS DE PRODUCTO (standalone)
+  VERSION : v3.71.0
+  v3.71.0 - GARANTÍA DESPUÉS DEL REPORTE: cada reporte de instalación del historial trae el botón "Garantía de 6 meses (firmar / enviar)": muestra quién ya firmó, permite firmar por BarrCan y mandar la liga al cliente por WhatsApp (o la copia firmada si ya firmó). Si el reporte es anterior a la firma electrónica, crea la liga en ese momento.
   VERSION : v3.70.0
   v3.70.0 - FIRMA DE BARRCAN EN LA GARANTÍA: igual que en los presupuestos. La firma que dibujaste en Historial (o se pide una sola vez aquí) se estampa en la garantía de 6 meses: sola al crear el reporte si ya existe, con el botón "✍️ Firmar garantía por BarrCan", y siempre antes de mandarla por WhatsApp. También sale en la hoja de garantía del comprobante.
   FECHA   : 2026-12-11
@@ -2519,7 +2521,7 @@ async function entCargarTecnicosDinamico() {
   }
 }
 
-var APP_VERSION = 'v3.70.0';
+var APP_VERSION = 'v3.71.0';
 function detectarConexion() {
   var b    = document.getElementById('conn-status');
   var wrap = document.querySelector('.offline-badge');
@@ -4010,6 +4012,74 @@ async function entFirmarGarantiaBtn() {
   } catch (e) { toast('No se pudo firmar la garant\u00EDa: ' + e.message); }
 }
 
+// v3.71.0: GARANTÍA DESPUÉS DEL REPORTE. Desde el historial se puede firmar por BarrCan y mandar la liga al cliente aunque el reporte
+// ya esté generado y la garantía no se haya firmado en ese momento. Si ese folio no tiene liga (reporte anterior a v3.69), se crea.
+function entGarantiaFechaIso(f) { var m = String(f || '').match(/^(\d{4}-\d{2}-\d{2})/); return m ? m[1] : ''; }
+async function entGarantiaAsegurar(r) {
+  var q = await sb().from('firmas_garantia').select('id,token,folio,firmado_at,firmado_por,firma_barrcan_at').eq('folio', r.folio).order('created_at', { ascending: false }).limit(1);
+  if (q.error) throw q.error;
+  if (q.data && q.data[0]) return q.data[0];
+  var fechaIso = entGarantiaFechaIso(r.fecha_entrega);
+  var a = new Uint8Array(24); crypto.getRandomValues(a);
+  var token = Array.from(a).map(function (x) { return x.toString(36).padStart(2, '0'); }).join('').replace(/[^A-Za-z0-9]/g, '').slice(0, 32);
+  var datos = { token: token, folio: r.folio, cliente: (r.cliente_nombre || '').trim(), tel: r.cliente_tel || null, direccion: r.direccion || null, descripcion: r.descripcion || null,
+    fecha_instalacion: fechaIso || null, vence: (fechaIso && window.BCGarantia) ? BCGarantia.vence(fechaIso) : null };
+  var ins = await sb().from('firmas_garantia').insert(datos).select('id,token,folio,firmado_at,firmado_por,firma_barrcan_at');
+  if (ins.error) throw ins.error;
+  return ins.data[0];
+}
+async function entGarantiaHistorial(id) {
+  var local = JSON.parse(localStorage.getItem('barrcan_reportes_historial') || '[]');
+  var r = local.filter(function (x) { return x.id === id; })[0];
+  if (!r) { toast('Reporte no encontrado'); return; }
+  if (!r.folio) { toast('Este reporte no tiene folio'); return; }
+  if (!sb() || !SYNC.online) { toast('Necesitas conexión para abrir la garantía'); return; }
+  var G;
+  try { G = await entGarantiaAsegurar(r); } catch (e) { toast('No se pudo abrir la garantía: ' + e.message); return; }
+  var ov = document.getElementById('ent-gar-ov'); if (ov) ov.remove();
+  ov = document.createElement('div'); ov.id = 'ent-gar-ov';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(27,58,92,0.6);z-index:4000;display:flex;align-items:center;justify-content:center;padding:14px';
+  ov.dataset.token = G.token; ov.dataset.folio = r.folio; ov.dataset.tel = String(r.cliente_tel || '').replace(/[^0-9]/g, '');
+  document.body.appendChild(ov);
+  entGarantiaPintar(ov, G, r);
+}
+function entGarantiaPintar(ov, G, r) {
+  var f = function (x) { return x ? new Date(x).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }) : ''; };
+  var bcOk = !!G.firma_barrcan_at, clOk = !!G.firmado_at;
+  var b = 'width:100%;padding:12px;margin-top:8px;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;';
+  ov.innerHTML = '<div style="background:#fff;border-radius:14px;padding:16px;width:100%;max-width:420px">'
+    + '<div style="font-weight:800;color:#1B3A5C;font-size:15px">&#9997;&#65039; Garant&iacute;a de 6 meses</div>'
+    + '<div style="font-size:12px;color:#666;margin:2px 0 10px">Folio ' + esc(r.folio) + ' &middot; ' + esc(r.cliente_nombre || '') + '</div>'
+    + '<div style="font-size:12.5px;line-height:1.7">'
+    + (bcOk ? '&#9989; Firmada por BarrCan (' + f(G.firma_barrcan_at) + ')' : '&#9888;&#65039; Falta la firma de BarrCan') + '<br>'
+    + (clOk ? '&#9989; Firmada por el cliente: ' + esc(G.firmado_por || '') + ' (' + f(G.firmado_at) + ')' : '&#9203; El cliente a&uacute;n no la firma') + '</div>'
+    + '<button onclick="entGarantiaAccion(\'firmar\')" style="' + b + 'background:' + (bcOk ? '#fff;border:1.5px solid #ccc;color:#1B3A5C' : '#27AE60;border:none;color:#fff') + '">' + (bcOk ? '&#9997;&#65039; Volver a firmar por BarrCan' : '&#9997;&#65039; Firmar por BarrCan') + '</button>'
+    + '<button onclick="entGarantiaAccion(\'enviar\')" style="' + b + 'background:#25D366;border:none;color:#fff">' + (clOk ? '&#128228; Enviar copia al cliente (WhatsApp)' : '&#128242; Enviar para firma del cliente (WhatsApp)') + '</button>'
+    + '<button onclick="document.getElementById(\'ent-gar-ov\').remove()" style="' + b + 'background:none;border:1.5px solid #ddd;color:#555;font-weight:400">Cerrar</button>'
+    + '</div>';
+  ov._G = G; ov._r = r;
+}
+async function entGarantiaAccion(que) {
+  var ov = document.getElementById('ent-gar-ov'); if (!ov) return;
+  var tok = ov.dataset.token, G = ov._G, r = ov._r;
+  try {
+    if (que === 'firmar' || !G.firma_barrcan_at) {
+      if (que === 'firmar' && G.firma_barrcan_at && !confirm('Ya está firmada por BarrCan. ¿Volver a firmar con tu firma guardada?')) return;
+      var ok = await entGarantiaFirmarBarrcan(tok, true);
+      if (!ok) { toast('Falta tu firma de BarrCan — no se envió'); return; }
+      G.firma_barrcan_at = new Date().toISOString();
+      if (que === 'firmar') { toast('✅ Garantía firmada por BarrCan'); entGarantiaPintar(ov, G, r); return; }
+    }
+    var liga = 'https://barrcan.github.io/barrcan-app/firmar_garantia.html?t=' + tok;
+    var tel = ov.dataset.tel.slice(-10);
+    var t = G.firmado_at
+      ? 'Hola, le compartimos la copia de su garantía de 6 meses firmada por ambas partes (folio ' + ov.dataset.folio + '): ' + liga + ' BarrCan - 56-15-15-84-15'
+      : 'Hola, le compartimos la garantía de 6 meses de su instalación (folio ' + ov.dataset.folio + '). Por favor ábrala, léala y fírmela con el dedo desde su celular: ' + liga + ' Importante: no use la regadera durante las primeras 24 horas para que cure el silicón. BarrCan - 56-15-15-84-15';
+    window.open('https://wa.me/' + (tel ? '52' + tel : WA_BARRCAN) + '?text=' + encodeURIComponent(t), '_blank');
+    entGarantiaPintar(ov, G, r);
+  } catch (e) { toast('No se pudo completar: ' + e.message); }
+}
+
 async function entEnviarGarantiaWA() {
   var ov = document.getElementById('ent-post-ov');
   var tok = ov ? (ov.dataset.gtoken || '') : '';
@@ -4146,6 +4216,7 @@ function entRenderHistorial() {
       + '</div>'
       + (r.whatsapp_enviado ? '<span style="font-size:10px;color:#25D366;font-weight:700">WA ok</span>' : '')
       + '</div>'
+      + (r._tipo === 'instalacion' && !r.fase_stand ? '<button onclick="entGarantiaHistorial(\'' + idStr + '\')" style="width:100%;margin-bottom:5px;padding:7px 4px;background:#FDF3E7;border:1.5px solid rgba(200,146,58,0.45);border-radius:8px;color:#8A6D3B;font-size:11px;font-weight:700;cursor:pointer">&#9997;&#65039; Garant&iacute;a de 6 meses (firmar / enviar)</button>' : '')
       + '<div style="display:grid;grid-template-columns:' + (admin ? '1fr 1fr 1fr' : '1fr') + ';gap:5px">'
       + '<button onclick="entVerReporte(\'' + idStr + '\')" style="padding:7px 4px;background:rgba(46,109,164,0.08);border:1.5px solid rgba(46,109,164,0.25);border-radius:8px;color:var(--blue);font-size:11px;font-weight:700;cursor:pointer">Ver reporte</button>'
       + (admin ? '<button onclick="entAbrirEdicion(\'' + idStr + '\')" style="padding:7px 4px;background:rgba(200,146,58,0.08);border:1.5px solid rgba(200,146,58,0.3);border-radius:8px;color:var(--gold);font-size:11px;font-weight:700;cursor:pointer">Editar</button>' : '')
