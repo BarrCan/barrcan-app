@@ -9,7 +9,8 @@
 <script src="modulos/garantia_hoja.js"></script>
 <!--
   BARRCAN · FIRMA DE GARANTÍA (página pública, sin PIN)
-  VERSION : v1.0 (2026-12-11)
+  VERSION : v1.1 (2026-12-14)
+  v1.1 - La firma de BarrCan se lee de la propia garantía (firma_barrcan_png, estampada desde Entregas); si no está, se busca en el presupuesto del mismo folio como antes.
   v1.0 - El cliente abre firmar_garantia.html?t=<código> desde WhatsApp, lee la garantía de 6 meses,
     escribe su nombre, confirma que fue informado de las 24 h de curado del silicón y firma con el dedo.
     Se guarda en barrcan.firmas_garantia: firmado_at, firmado_por, firma_png, firma_hash (SHA-256 de
@@ -86,12 +87,13 @@ async function cargar() {
   var msg = document.getElementById('msg');
   if (!/^[A-Za-z0-9]{20,}$/.test(TOKEN)) { msg.innerHTML = '<b>Liga no válida.</b><br>Pida a BarrCan que se la envíe de nuevo.'; return; }
   try {
-    var r = await sb().from('firmas_garantia').select('id,folio,cliente,descripcion,fecha_instalacion,vence,firmado_at,firmado_por,firma_png,firma_hash').eq('token', TOKEN).limit(1);
+    var r = await sb().from('firmas_garantia').select('id,folio,cliente,descripcion,fecha_instalacion,vence,firmado_at,firmado_por,firma_png,firma_hash,firma_barrcan_png').eq('token', TOKEN).limit(1);
     if (r.error) throw r.error;
     G = (r.data || [])[0];
     if (!G) { msg.innerHTML = '<b>Esta garantía ya no está disponible.</b><br>Comuníquese con BarrCan: 56 1515 8415'; return; }
   } catch (e) { msg.innerHTML = '<b>No se pudo cargar la garantía.</b><br>Revise su conexión e intente de nuevo.'; return; }
-  try { // la firma de BarrCan se toma del presupuesto del mismo folio (si ya se estampó)
+  if (G.firma_barrcan_png) FIRMA_BC = G.firma_barrcan_png; // v1.1: firma estampada directo en la garantía
+  else try { // si no, la firma de BarrCan se toma del presupuesto del mismo folio (si ya se estampó)
     var rb = await sb().from('presupuestos_atrasados').select('firma_barrcan_png').eq('folio', G.folio).not('firma_barrcan_png', 'is', null).limit(1);
     if (!rb.error && rb.data && rb.data[0]) FIRMA_BC = rb.data[0].firma_barrcan_png;
   } catch (e0) {}

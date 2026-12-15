@@ -10,7 +10,8 @@
 <script src="modulos/garantia_hoja.js"></script>
 <!--
   BARRCAN &middot; MODULO: ENTREGAS DE PRODUCTO (standalone)
-  VERSION : v3.69.0
+  VERSION : v3.70.0
+  v3.70.0 - FIRMA DE BARRCAN EN LA GARANTÍA: igual que en los presupuestos. La firma que dibujaste en Historial (o se pide una sola vez aquí) se estampa en la garantía de 6 meses: sola al crear el reporte si ya existe, con el botón "✍️ Firmar garantía por BarrCan", y siempre antes de mandarla por WhatsApp. También sale en la hoja de garantía del comprobante.
   FECHA   : 2026-12-11
   v3.69.0 - FIRMA ELECTRÓNICA DE LA GARANTÍA: el reporte crea una liga pública (firmar_garantia.html?t=...) y el botón
     "Enviar garantía para firma" la manda por WhatsApp; el cliente firma aunque no haya estado presente. Si firmó en pantalla
@@ -2307,6 +2308,7 @@ body{min-height:100vh}
     <div id="ent-post-estado" style="font-size:12px;color:var(--gray-400);margin-bottom:16px">&iquest;Qu&eacute; deseas hacer?</div>
     <button id="ent-post-btn-ver" onclick="entReverReporte()" style="width:100%;padding:13px;margin-bottom:8px;background:rgba(46,109,164,0.08);border:1.5px solid var(--blue);border-radius:var(--radius);color:var(--blue);font-family:'DM Sans',sans-serif;font-size:14px;font-weight:700;cursor:pointer">Ver / imprimir comprobante</button>
     <button onclick="entEnviarWA()" style="width:100%;padding:13px;margin-bottom:8px;background:#25D366;border:none;border-radius:var(--radius);color:white;font-family:'DM Sans',sans-serif;font-size:14px;font-weight:700;cursor:pointer">Enviar por WhatsApp</button>
+    <button id="ent-post-btn-gfirma" onclick="entFirmarGarantiaBtn()" style="display:none;width:100%;padding:13px;margin-bottom:8px;background:#fff;border:1.5px dashed #C8923A;border-radius:var(--radius);color:#8A6D3B;font-family:'DM Sans',sans-serif;font-size:14px;font-weight:700;cursor:pointer">&#9997;&#65039; Firmar garant&iacute;a por BarrCan</button>
     <button id="ent-post-btn-gar" onclick="entEnviarGarantiaWA()" style="display:none;width:100%;padding:13px;margin-bottom:8px;background:#FDF3E7;border:1.5px solid #C8923A;border-radius:var(--radius);color:#8A6D3B;font-family:'DM Sans',sans-serif;font-size:14px;font-weight:700;cursor:pointer">&#9997;&#65039; Enviar garant&iacute;a para firma (WhatsApp)</button>
     <button onclick="entEnviarEncuesta()" style="width:100%;padding:13px;margin-bottom:8px;background:rgba(46,109,164,0.08);border:1.5px solid var(--blue);border-radius:var(--radius);color:var(--blue);font-family:'DM Sans',sans-serif;font-size:14px;font-weight:700;cursor:pointer">Enviar encuesta de satisfacci&oacute;n</button>
     <button onclick="entCerrarPost()" style="width:100%;padding:12px;background:none;border:1.5px solid var(--gray-200);border-radius:var(--radius);color:var(--gray-600);font-family:'DM Sans',sans-serif;font-size:14px;cursor:pointer">Listo &mdash; cerrar</button>
@@ -2517,7 +2519,7 @@ async function entCargarTecnicosDinamico() {
   }
 }
 
-var APP_VERSION = 'v3.69.0';
+var APP_VERSION = 'v3.70.0';
 function detectarConexion() {
   var b    = document.getElementById('conn-status');
   var wrap = document.querySelector('.offline-badge');
@@ -3955,10 +3957,67 @@ async function entGarantiaRegistrar(folio, cliente, tel, direccion, desc, fechaI
   if (ins.error) throw ins.error;
   return token;
 }
-function entEnviarGarantiaWA() {
+// v3.70.0: FIRMA DE BARRCAN EN LA GARANTÍA. Es la misma firma que se dibuja en Historial (queda en este dispositivo,
+// llave 'barrcan_firma_empresa'); si aquí no existe, se pide dibujarla una sola vez.
+function entFirmaBarrcanGet() { try { return localStorage.getItem('barrcan_firma_empresa') || ''; } catch (e) { return ''; } }
+function entDibujarFirmaEmpresa() {
+  return new Promise(function(resolve) {
+    var ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(27,58,92,0.6);z-index:5000;display:flex;align-items:center;justify-content:center;padding:14px';
+    ov.innerHTML = '<div style="background:#fff;border-radius:14px;padding:14px;width:100%;max-width:420px">'
+      + '<div style="font-weight:800;color:#1B3A5C;font-size:15px;margin-bottom:4px">\u270D\uFE0F Tu firma como BarrCan</div>'
+      + '<div style="font-size:11.5px;color:#666;margin-bottom:8px">Dib\u00FAjala con el dedo. Se guarda en este dispositivo y se estampa en las garant\u00EDas y presupuestos que env\u00EDes.</div>'
+      + '<canvas id="sg-cv" style="width:100%;height:150px;border:2px dashed #C8923A;border-radius:10px;background:#FFFDF8;touch-action:none;display:block"></canvas>'
+      + '<div style="display:flex;gap:8px;margin-top:10px"><button id="sg-borrar" style="flex:1;padding:10px;border:1.5px solid #ccc;background:#fff;border-radius:8px;font-weight:700">Borrar</button>'
+      + '<button id="sg-cancel" style="flex:1;padding:10px;border:1.5px solid #ccc;background:#fff;border-radius:8px;font-weight:700">Cancelar</button>'
+      + '<button id="sg-ok" style="flex:1.4;padding:10px;border:none;background:#27AE60;color:#fff;border-radius:8px;font-weight:700">Guardar firma</button></div></div>';
+    document.body.appendChild(ov);
+    var cv = ov.querySelector('#sg-cv'), r = cv.getBoundingClientRect(), k = window.devicePixelRatio || 1;
+    cv.width = Math.round(r.width * k); cv.height = Math.round(r.height * k);
+    var c = cv.getContext('2d'); c.scale(k, k); c.lineWidth = 2.6; c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = '#0B2545';
+    var dib = false, ult = null, trazo = false;
+    function pt(e) { var b = cv.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; }
+    cv.addEventListener('pointerdown', function(e) { dib = true; ult = pt(e); cv.setPointerCapture(e.pointerId); });
+    cv.addEventListener('pointermove', function(e) { if (!dib) return; var q = pt(e); c.beginPath(); c.moveTo(ult.x, ult.y); c.lineTo(q.x, q.y); c.stroke(); ult = q; trazo = true; });
+    cv.addEventListener('pointerup', function() { dib = false; });
+    ov.querySelector('#sg-borrar').onclick = function() { c.clearRect(0, 0, cv.width, cv.height); trazo = false; };
+    ov.querySelector('#sg-cancel').onclick = function() { ov.remove(); resolve(''); };
+    ov.querySelector('#sg-ok').onclick = function() {
+      if (!trazo) { toast('Dibuja tu firma dentro del recuadro'); return; }
+      var png = cv.toDataURL('image/png'); try { localStorage.setItem('barrcan_firma_empresa', png); } catch (e) {}
+      ov.remove(); resolve(png);
+    };
+  });
+}
+// Estampa la firma de BarrCan en la garantía (por token). interactivo=true: si no hay firma guardada, abre el recuadro para dibujarla.
+async function entGarantiaFirmarBarrcan(token, interactivo) {
+  if (!token || !sb()) return false;
+  var png = entFirmaBarrcanGet();
+  if (!png && interactivo) png = await entDibujarFirmaEmpresa();
+  if (!png) return false;
+  var up = await sb().from('firmas_garantia').update({ firma_barrcan_png: png, firma_barrcan_at: new Date().toISOString(), firma_barrcan_por: 'Mauricio Barrera Espinosa' }).eq('token', token).select('id');
+  if (up.error) throw up.error;
+  return !!(up.data && up.data.length);
+}
+async function entFirmarGarantiaBtn() {
+  var ov = document.getElementById('ent-post-ov');
+  var tok = ov ? (ov.dataset.gtoken || '') : '';
+  if (!tok) { toast('Sin conexi\u00F3n: la liga de garant\u00EDa no se pudo crear. Edita el reporte con se\u00F1al.'); return; }
+  try {
+    var ok = await entGarantiaFirmarBarrcan(tok, true);
+    if (ok) { ov.dataset.gfirmada = '1'; var b = document.getElementById('ent-post-btn-gfirma'); if (b) { b.textContent = '\u2705 Garant\u00EDa firmada por BarrCan'; } toast('\u2705 Garant\u00EDa firmada por BarrCan \u2014 el cliente ya la ver\u00E1 con tu firma'); }
+    else toast('No se guard\u00F3 la firma de BarrCan');
+  } catch (e) { toast('No se pudo firmar la garant\u00EDa: ' + e.message); }
+}
+
+async function entEnviarGarantiaWA() {
   var ov = document.getElementById('ent-post-ov');
   var tok = ov ? (ov.dataset.gtoken || '') : '';
   if (!tok) { toast('Sin conexión: la liga de garantía no se pudo crear. Edita el reporte con señal para generarla.'); return; }
+  if (ov.dataset.gfirmada !== '1') { // v3.70.0: la garantía sale ya firmada por BarrCan
+    try { var okF = await entGarantiaFirmarBarrcan(tok, true); if (!okF) { toast('Falta tu firma de BarrCan — toca "Firmar garantía por BarrCan" y vuelve a enviar'); return; } ov.dataset.gfirmada = '1'; }
+    catch (eF) { toast('No se pudo firmar la garantía: ' + eF.message); return; }
+  }
   var tel = (ov.dataset.tel || '').replace(/[^0-9]/g, '').slice(-10);
   var liga = 'https://barrcan.github.io/barrcan-app/firmar_garantia.html?t=' + tok;
   var t = 'Hola, le compartimos la garantía de 6 meses de su instalación (folio ' + (ov.dataset.folio || '') + '). Por favor ábrala, léala y fírmela con el dedo desde su celular: ' + liga + ' Importante: no use la regadera durante las primeras 24 horas para que cure el silicón. BarrCan - 56-15-15-84-15';
@@ -5252,6 +5311,8 @@ async function entGenerarReporteInstalacion() {
     var garTokenInst = '';
     if (!stand) { try { garTokenInst = await entGarantiaRegistrar(folio, cliente.trim(), (document.getElementById('ent-tel')||{}).value || '', direccion, desc.trim(), fecha); } catch (eGar) { console.warn('[BarrCan] garantía: no se creó la liga de firma', eGar); } }
     var garLigaInst = garTokenInst ? ('https://barrcan.github.io/barrcan-app/firmar_garantia.html?t=' + garTokenInst) : '';
+    var garFirmadaSilenc = false; // v3.70.0: si ya hay firma de BarrCan guardada en este equipo, se estampa sola
+    if (garTokenInst && entFirmaBarrcanGet()) { try { garFirmadaSilenc = await entGarantiaFirmarBarrcan(garTokenInst, false); } catch (eFB) { console.warn('[BarrCan] firma de garantía:', eFB.message); } }
     var htmlReporte = '<!DOCTYPE html><html><head><meta charset="UTF-8">'
       + '<meta name="viewport" content="width=device-width,initial-scale=1">'
       + '<style>*{box-sizing:border-box}@page{size:letter;margin:7mm 8mm}body{font-family:Arial,sans-serif;padding:0;max-width:700px;margin:0 auto;color:#1B3A5C}'
@@ -5301,7 +5362,7 @@ async function entGenerarReporteInstalacion() {
       + '</div>'
       + '<div style="margin-top:20px;padding:10px;background:#F8F9FA;border-radius:6px;font-size:11px;color:#9CA3AF;text-align:center">Generado por BarrCan PWA &bull; ' + new Date().toLocaleString('es-MX') + '</div>'
       + '</div>'
-      + (stand ? '' : BCGarantia.hoja({ cliente: cliente.trim(), folio: folio, fechaIso: fecha, desc: desc.trim(), liga: garLigaInst,
+      + (stand ? '' : BCGarantia.hoja({ cliente: cliente.trim(), folio: folio, fechaIso: fecha, desc: desc.trim(), liga: garLigaInst, firmaBarrcan: entFirmaBarrcanGet() || '',
           firma: (!ENT_SIN_ENCARGADO && firmaCli) ? { png: firmaCli, nombre: cliente.trim(), fecha: new Date().toLocaleString('es-MX') } : null }))
       + '</body></html>';
 
@@ -5437,7 +5498,7 @@ async function entGenerarReporteInstalacion() {
     var postOv   = document.getElementById('ent-post-ov');
     var postFol  = document.getElementById('ent-post-folio');
     var postEst  = document.getElementById('ent-post-estado');
-    if (postOv)  { postOv.style.display  = 'flex'; postOv.dataset.folio = folio || ''; postOv.dataset.url = reporteUrl || ''; postOv.dataset.tel = payload.tel || ''; postOv.dataset.gtoken = garTokenInst || ''; var bG = document.getElementById('ent-post-btn-gar'); if (bG) bG.style.display = garTokenInst ? 'block' : 'none'; }
+    if (postOv)  { postOv.style.display  = 'flex'; postOv.dataset.folio = folio || ''; postOv.dataset.url = reporteUrl || ''; postOv.dataset.tel = payload.tel || ''; postOv.dataset.gtoken = garTokenInst || ''; var bG = document.getElementById('ent-post-btn-gar'); if (bG) bG.style.display = garTokenInst ? 'block' : 'none'; var bF = document.getElementById('ent-post-btn-gfirma'); if (bF) { bF.style.display = garTokenInst ? 'block' : 'none'; bF.textContent = garFirmadaSilenc ? '\u2705 Garant\u00EDa firmada por BarrCan' : '\u270D\uFE0F Firmar garant\u00EDa por BarrCan'; } postOv.dataset.gfirmada = garFirmadaSilenc ? '1' : ''; }
     if (postFol) postFol.textContent   = folio;
     if (postEst) {
       postEst.innerHTML = guardadoOk
