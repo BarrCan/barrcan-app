@@ -11,7 +11,8 @@
 <script src="modulos/presupuesto_doc.js"></script>
 <!--
   BARRCAN · MÓDULO: HISTORIAL (standalone)
-  VERSIÓN : v3.36.1
+  VERSIÓN : v3.36.2
+  v3.36.2 - PDF del presupuesto más rápido: datos de empresa e imágenes se consultan en paralelo (y la lista de clientes ya no se baja completa en cada impresión).
   v3.36.1 - FIX: al quitar un concepto del presupuesto (ej. un espejo) el Monto y el Saldo ahora bajan solos; antes solo se ajustaban al quitar un descuento (CACN-204C).
   v3.36.0 - OPCIONES ALTERNATIVAS: cada concepto lleva un selector Común / Opción 1 / 2 / 3. Las opciones NO se suman: el documento muestra cada una con
     su total y su calendario de pagos, y el Monto del presupuesto es el de la Opción 1 (o el de la elegida) hasta que el cliente elija en la liga de
@@ -1780,7 +1781,7 @@ window.addEventListener('offline', function() {
 
 // detectarConexion: igual que en la app principal
 // registra listeners Y actualiza el badge inmediatamente
-var APP_VERSION = 'v3.36.1';
+var APP_VERSION = 'v3.36.2';
 function detectarConexion() {
   var badge = document.getElementById('conn-status');
   if (badge) badge.textContent = (navigator.onLine ? 'Online' : 'Offline-First') + ' · ' + APP_VERSION;
@@ -2794,10 +2795,12 @@ async function presImprimir(idStr) {
   var f = String(p.fecha || '').split('-');
   var fecha = f.length === 3 ? new Date(+f[0], +f[1] - 1, +f[2]) : new Date();
   // v3.21: cliente de empresa -> "Cliente: EMPRESA" + "En atención a: ..."
-  var emp = window.BCDoc.datosCliente ? await window.BCDoc.datosCliente(p.folio, p.cliente) : {};
+  // v3.36.2: las dos consultas (datos de empresa e imágenes) corren a la vez, no una tras otra
+  var _pre = await Promise.all([window.BCDoc.datosCliente ? window.BCDoc.datosCliente(p.folio, p.cliente) : Promise.resolve({}), presImagenesParaDoc(p)]);
+  var emp = _pre[0] || {}, imgsDoc = _pre[1];
   var html = window.BCDoc.generar(piezas, p.folio || '', p.cliente || '', p.dir || '', fecha,
     { total: parseFloat(p.monto) || 0, opcionElegida: p.opcion_elegida || null, empresa: emp.empresa, atencion: emp.atencion,
-      imagenes: await presImagenesParaDoc(p),
+      imagenes: imgsDoc,
       nota: p.nota_documento || '',
       abonoVisita: parseFloat(p.abono_visita_monto) > 0 ? { monto: parseFloat(p.abono_visita_monto), ref: p.abono_visita_ref || '' } : null,
       firmaBarrcan: p.firma_barrcan_png ? { nombre: p.firma_barrcan_por || 'BarrCan', png: p.firma_barrcan_png, fecha: new Date(p.firma_barrcan_at).toLocaleString('es-MX', { timeZone: 'America/Mexico_City', dateStyle: 'long', timeStyle: 'short' }) } : null,

@@ -1,5 +1,7 @@
 // ══════════════════════════════════════════════════════════════
 // BarrCan · DOCUMENTO OFICIAL DE PRESUPUESTO (compartido)
+// VERSION : v1.18   FECHA : 2026-12-17
+// v1.18 - Imprimir un presupuesto ya no baja toda la lista de clientes cada vez (caché de 30 min).
 // VERSION : v1.17   FECHA : 2026-12-01
 // v1.17 - Imágenes y diagramas marcados .img-ref (se encogen primero para que la hoja quepa) + LEYENDA: son representaciones ilustrativas de referencia
 //   (nota en la portada y condición en la página 2) para evitar malas interpretaciones.
@@ -404,17 +406,28 @@ function snGenerarDocumentoPresupuesto(items, folio, cliente, dir, fecha, opcion
   // v1.2: datos de empresa desde la ficha del cliente. Se busca por nombre
   // (sin títulos ni acentos) y, si no, por el número de cliente del folio.
   function normNombre(n) { return String(n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^(arq|ing|lic|sr|sra|srita|dr|dra)\.?\s+/, '').replace(/\s+/g, ' ').trim(); }
+  // v1.18: la lista de clientes (hasta 1000 filas) se bajaba COMPLETA en cada impresión; ahora se guarda 30 min en memoria y en el dispositivo.
+  var _cliCache = null;
+  async function listaClientes(c) {
+    var ahora = Date.now();
+    if (_cliCache && ahora - _cliCache.t < 1800000) return _cliCache.lista;
+    try { var g = JSON.parse(sessionStorage.getItem('barrcan_clientes_doc') || 'null'); if (g && ahora - g.t < 1800000) { _cliCache = g; return g.lista; } } catch (e) {}
+    var r = await c.from('clientes').select('nombre,num_cliente,empresa').limit(1000);
+    if (r.error) throw r.error;
+    _cliCache = { t: ahora, lista: r.data || [] };
+    try { sessionStorage.setItem('barrcan_clientes_doc', JSON.stringify(_cliCache)); } catch (e) {}
+    return _cliCache.lista;
+  }
   async function datosCliente(folio, cliente) {
     try {
       var c = typeof window.sb === 'function' ? window.sb() : null;
       if (!c) return {};
-      var r = await c.from('clientes').select('nombre,num_cliente,empresa').limit(1000);
-      var lista = r.data || [], nom = normNombre(cliente), num = String(folio || '').split('-')[3] || '';
+      var lista = await listaClientes(c), nom = normNombre(cliente), num = String(folio || '').split('-')[3] || '';
       var f = lista.filter(function (x) { return nom && normNombre(x.nombre) === nom; })[0]
            || (num ? lista.filter(function (x) { return String(x.num_cliente || '') === num; })[0] : null);
       if (!f || !String(f.empresa || '').trim()) return {};
       return { empresa: String(f.empresa).trim(), atencion: f.nombre };
     } catch (e) { return {}; }
   }
-  window.BCDoc = { version: 'v1.11', conceptoDe: bcConceptoDe, generar: snGenerarDocumentoPresupuesto, diagrama: snDiagramaCorredizo, diagramaSvg: bcDiagramaSvg, esquema: bcEsquemaDeSistema, datosCliente: datosCliente };
+  window.BCDoc = { version: 'v1.18', conceptoDe: bcConceptoDe, generar: snGenerarDocumentoPresupuesto, diagrama: snDiagramaCorredizo, diagramaSvg: bcDiagramaSvg, esquema: bcEsquemaDeSistema, datosCliente: datosCliente };
 })();

@@ -10,6 +10,8 @@
 <script src="modulos/garantia_hoja.js"></script>
 <!--
   BARRCAN &middot; MODULO: ENTREGAS DE PRODUCTO (standalone)
+  VERSION : v3.72.0
+  v3.72.0 - PDF MÁS RÁPIDO en Instalación: el comprobante se abre y se imprime en cuanto está armado, mientras las subidas siguen en segundo plano (antes esperaba garantía + HTML + JSON con fotos + guardado + recarga del historial). El HTML y el JSON suben al mismo tiempo y ya no se espera la recarga del historial.
   VERSION : v3.71.0
   v3.71.0 - GARANTÍA DESPUÉS DEL REPORTE: cada reporte de instalación del historial trae el botón "Garantía de 6 meses (firmar / enviar)": muestra quién ya firmó, permite firmar por BarrCan y mandar la liga al cliente por WhatsApp (o la copia firmada si ya firmó). Si el reporte es anterior a la firma electrónica, crea la liga en ese momento.
   VERSION : v3.70.0
@@ -2521,7 +2523,7 @@ async function entCargarTecnicosDinamico() {
   }
 }
 
-var APP_VERSION = 'v3.71.0';
+var APP_VERSION = 'v3.72.0';
 function detectarConexion() {
   var b    = document.getElementById('conn-status');
   var wrap = document.querySelector('.offline-badge');
@@ -5378,6 +5380,9 @@ async function entGenerarReporteInstalacion() {
         + '</tr></thead><tbody>' + piezasRows + '</tbody></table>';
     }
 
+    // v3.72.0: el documento se abre AL INSTANTE y se imprime en cuanto está armado; antes esperaba a que terminaran las subidas a la nube
+    // (HTML + JSON con todas las fotos, el guardado y la recarga del historial) y el PDF tardaba ese tiempo de más.
+    var winInst = window.open('', '_blank'), winInstListo = false;
     // v3.69.0: firma electrónica de la garantía (liga pública, como la del presupuesto).
     var garTokenInst = '';
     if (!stand) { try { garTokenInst = await entGarantiaRegistrar(folio, cliente.trim(), (document.getElementById('ent-tel')||{}).value || '', direccion, desc.trim(), fecha); } catch (eGar) { console.warn('[BarrCan] garantía: no se creó la liga de firma', eGar); } }
@@ -5437,6 +5442,7 @@ async function entGenerarReporteInstalacion() {
           firma: (!ENT_SIN_ENCARGADO && firmaCli) ? { png: firmaCli, nombre: cliente.trim(), fecha: new Date().toLocaleString('es-MX') } : null }))
       + '</body></html>';
 
+    if (winInst) { try { winInst.document.write(htmlReporte); winInst.document.close(); winInstListo = true; } catch (eWI) { console.warn('[BarrCan] no se pudo escribir el reporte en la ventana:', eWI); } }
     // Guardar en Supabase: el HTML del comprobante (con fotos y firmas en
     // base64) se sube a Storage, igual que ya hace la entrega en puerta,
     // en vez de meterlo entero en una columna de la tabla — eso era lo que
@@ -5464,14 +5470,15 @@ async function entGenerarReporteInstalacion() {
     if (SYNC.online && typeof sb === 'function' && sb()) {
       try {
         var blobInst = new Blob([htmlReporte], { type: 'text/html;charset=utf-8' });
+        // v3.72.0: el JSON editable sube al mismo tiempo que el HTML (antes uno esperaba al otro)
+        var upDatosP = sb().storage.from('reportes').upload(nombreDatosInst, new Blob([datosJsonStr], { type: 'application/json' }), { contentType: 'application/json', upsert: true }).then(function (r) { return r; }, function (e) { return { error: e }; });
         var upResInst = await sb().storage.from('reportes').upload(nombreArchInst, blobInst, { contentType: 'text/html', upsert: true });
         if (!upResInst.error) {
           var urlResInst = sb().storage.from('reportes').getPublicUrl(nombreArchInst);
           reporteUrl = urlResInst.data ? (urlResInst.data.publicUrl + '?v=' + Date.now()) : null;
           subidaOkInst = true;
           try {
-            var blobDatosInst = new Blob([datosJsonStr], { type: 'application/json' });
-            var upResDatosInst = await sb().storage.from('reportes').upload(nombreDatosInst, blobDatosInst, { contentType: 'application/json', upsert: true });
+            var upResDatosInst = await upDatosP;
             if (!upResDatosInst.error) {
               var urlResDatosInst = sb().storage.from('reportes').getPublicUrl(nombreDatosInst);
               datosUrl = urlResDatosInst.data ? urlResDatosInst.data.publicUrl : null;
@@ -5543,7 +5550,7 @@ async function entGenerarReporteInstalacion() {
             entMarcarPiezasEntregadas();
             entConfirmarActividadProgramada(payload.folio, payload.fecha, [payload.tecnico, payload.tecnico_acompanante]);
           }
-          await entCargarHistorial();
+          entCargarHistorial().catch(function () {}); // v3.72.0: ya no se espera la recarga del historial
           return true;
         } catch(eGuardar) {
           var esRed = /failed to fetch|network|timeout/i.test(eGuardar.message || '');
@@ -5563,8 +5570,7 @@ async function entGenerarReporteInstalacion() {
 
     entSalirModoEdicion();
 
-    var win = window.open('','_blank');
-    if (win) win.document.write(htmlReporte);
+    if (winInst && !winInstListo) { try { winInst.document.write(htmlReporte); winInst.document.close(); winInstListo = true; } catch (eWI2) {} } // respaldo
 
     var postOv   = document.getElementById('ent-post-ov');
     var postFol  = document.getElementById('ent-post-folio');
@@ -5578,6 +5584,7 @@ async function entGenerarReporteInstalacion() {
     }
 
   } catch(e) {
+    try { if (winInst && !winInstListo) winInst.close(); } catch (eC) {}
     var errEl2 = document.getElementById('ent-error');
     if (errEl2) { errEl2.textContent='Error: '+e.message; errEl2.style.display='block'; }
   } finally {
