@@ -9,6 +9,9 @@
 <script src="modulos/abrir_doc.js"></script>
 <!--
   BARRCAN · MÓDULO: PAGOS (standalone)
+  VERSIÓN : v4.41
+  FECHA   : 2026-12-18
+  v4.41 — "➕ Agregar adicional" también en "Este pago cubre varios proyectos" (por proyecto): suma al monto real del presupuesto, sube el saldo, queda en pagos.adicionales y se desglosa en el recibo múltiple.
   VERSIÓN : v4.40
   FECHA   : 2026-11-10
   v4.40 - CASCADA POR TRABAJO: el desglose deja de repartir cada pago en proporción y ahora dice QUÉ HACER con él, en orden:
@@ -1380,7 +1383,7 @@ var SYNC = { online: navigator.onLine };
 window.addEventListener('online',  function() { SYNC.online = true;  detectarConexion(); pagosCargar(); pagoReintentarPendientes(); });
 window.addEventListener('offline', function() { SYNC.online = false; detectarConexion(); });
 
-var APP_VERSION = 'v4.40';
+var APP_VERSION = 'v4.41';
 function detectarConexion() {
   var badge = document.getElementById('conn-status');
   if (badge) badge.textContent = (navigator.onLine ? 'Online' : 'Offline-First') + ' \u00b7 ' + APP_VERSION;
@@ -1700,7 +1703,7 @@ function pagoMultiToggle(id, checked) {
   if (checked) {
     var p = (PRES_LIST || []).filter(function(x) { return x.id === id; })[0];
     if (!p) return;
-    PAGO_MULTI_SEL[id] = { p: p, aplicado: 0 };
+    PAGO_MULTI_SEL[id] = { p: p, aplicado: 0, adics: [] };
     // Precarga cliente/teléfono con el primero que se selecciona
     if (Object.keys(PAGO_MULTI_SEL).length === 1) {
       document.getElementById('pago-multi-cliente').value = p.cliente || '';
@@ -1716,6 +1719,31 @@ function pagoMultiToggle(id, checked) {
 // Reparte el monto total entre los proyectos seleccionados, liquidando
 // cada uno en el orden en que aparecen (folio) antes de pasar al
 // siguiente -- así el dinero se aplica primero a los saldos más viejos.
+// v4.41: adicionales también en "pago que cubre varios proyectos" (cada proyecto puede llevar los suyos)
+var PAGO_MULTI_ADIC_SEQ = 0;
+var PAGO_MULTI_CONCEPTOS = ['Instalación','Herrajes','Maniobra','Traslado extra','Material extra','Otro'];
+function pagoMultiSumaAdics(s) { return (s.adics || []).reduce(function(a, x) { return a + (parseFloat(x.monto) || 0); }, 0); }
+function pagoMultiSaldoEf(s) { return (parseFloat(s.p.saldo) || 0) + pagoMultiSumaAdics(s); }
+function pagoMultiAgregarAdic(id) {
+  var s = PAGO_MULTI_SEL[id]; if (!s) return;
+  if (!s.adics) s.adics = [];
+  PAGO_MULTI_ADIC_SEQ++;
+  s.adics.push({ id: PAGO_MULTI_ADIC_SEQ, concepto: 'Instalación', monto: 0 });
+  pagoMultiActualizar();
+}
+function pagoMultiQuitarAdic(id, aid) {
+  var s = PAGO_MULTI_SEL[id]; if (!s) return;
+  s.adics = (s.adics || []).filter(function(x) { return x.id !== aid; });
+  if (s.aplicado > pagoMultiSaldoEf(s)) s.aplicado = pagoMultiSaldoEf(s);
+  pagoMultiActualizar();
+}
+function pagoMultiEditarAdic(id, aid, campo, valor) {
+  var s = PAGO_MULTI_SEL[id]; if (!s) return;
+  var a = (s.adics || []).filter(function(x) { return x.id === aid; })[0]; if (!a) return;
+  a[campo] = campo === 'monto' ? Math.max(0, parseFloat(valor) || 0) : valor;
+  if (s.aplicado > pagoMultiSaldoEf(s)) s.aplicado = pagoMultiSaldoEf(s);
+  pagoMultiActualizar();
+}
 function pagoMultiAutoDistribuir() {
   var total = parseFloat(document.getElementById('pago-multi-total').value) || 0;
   var ids = Object.keys(PAGO_MULTI_SEL).sort(function(a, b) {
@@ -1724,7 +1752,7 @@ function pagoMultiAutoDistribuir() {
   if (!ids.length) { toast('⚠️ Selecciona al menos 2 proyectos'); return; }
   var restante = total;
   ids.forEach(function(id) {
-    var saldo = PAGO_MULTI_SEL[id].p.saldo || 0;
+    var saldo = pagoMultiSaldoEf(PAGO_MULTI_SEL[id]);
     var aplicar = Math.min(saldo, Math.max(0, restante));
     PAGO_MULTI_SEL[id].aplicado = aplicar;
     restante -= aplicar;
@@ -1739,17 +1767,28 @@ function pagoMultiActualizar() {
   var desglose = document.getElementById('pago-multi-desglose');
   desglose.innerHTML = ids.map(function(id) {
     var s = PAGO_MULTI_SEL[id];
-    var restante = Math.max(0, (s.p.saldo || 0) - (s.aplicado || 0));
-    return '<div style="display:flex;align-items:center;gap:8px;padding:8px;background:#F8F9FA;border-radius:8px;margin-bottom:6px">'
+    var saldoEf = pagoMultiSaldoEf(s), sumAd = pagoMultiSumaAdics(s);
+    var restante = Math.max(0, saldoEf - (s.aplicado || 0));
+    var adicHtml = (s.adics || []).map(function(a) {
+      return '<div style="display:flex;gap:4px;align-items:center;margin-top:5px">'
+        + '<select onchange="pagoMultiEditarAdic(\'' + id + '\',' + a.id + ',\'concepto\',this.value)" style="flex:1.3;padding:6px;border:1.5px solid var(--gray-200);border-radius:6px;font-size:11px">'
+        + PAGO_MULTI_CONCEPTOS.map(function(op) { return '<option' + (op === a.concepto ? ' selected' : '') + '>' + op + '</option>'; }).join('')
+        + '</select>'
+        + '<input type="number" min="0" placeholder="$" value="' + (a.monto || '') + '" onchange="pagoMultiEditarAdic(\'' + id + '\',' + a.id + ',\'monto\',this.value)" style="width:80px;padding:6px;border:1.5px solid var(--gray-200);border-radius:6px;font-size:11px">'
+        + '<button type="button" onclick="pagoMultiQuitarAdic(\'' + id + '\',' + a.id + ')" style="padding:4px 8px;background:rgba(192,57,43,0.08);border:1.5px solid rgba(192,57,43,0.25);border-radius:6px;color:#C0392B;cursor:pointer">\u2715</button>'
+        + '</div>';
+    }).join('');
+    return '<div style="padding:8px;background:#F8F9FA;border-radius:8px;margin-bottom:6px"><div style="display:flex;align-items:center;gap:8px">'
       + '<div style="flex:1;min-width:0">'
       + '<div style="font-size:11px;font-family:monospace;font-weight:700;color:var(--navy)">' + esc(s.p.folio || '') + '</div>'
-      + '<div style="font-size:10px;color:var(--gray-400)">Saldo actual $' + fmt(s.p.saldo || 0) + '</div>'
+      + '<div style="font-size:10px;color:var(--gray-400)">Saldo actual $' + fmt(s.p.saldo || 0) + (sumAd > 0 ? ' + adicionales $' + fmt(sumAd) + ' = $' + fmt(saldoEf) : '') + '</div>'
       + '</div>'
       + '<div style="width:100px">'
-      + '<input type="number" min="0" max="' + (s.p.saldo || 0) + '" value="' + (s.aplicado || 0) + '" oninput="pagoMultiEditarAplicado(\'' + id + '\',this.value)" style="width:100%;padding:6px;border:1px solid var(--gray-200);border-radius:6px;font-size:12px;text-align:right">'
+      + '<input type="number" min="0" max="' + saldoEf + '" value="' + (s.aplicado || 0) + '" oninput="pagoMultiEditarAplicado(\'' + id + '\',this.value)" style="width:100%;padding:6px;border:1px solid var(--gray-200);border-radius:6px;font-size:12px;text-align:right">'
       + '</div>'
       + '<div style="width:70px;text-align:right;font-size:10px;color:' + (restante <= 0 ? 'var(--green)' : '#E67E22') + ';font-weight:700">' + (restante <= 0 ? 'LIQUIDA' : '$' + fmt(restante)) + '</div>'
-      + '</div>';
+      + '</div>' + adicHtml
+      + '<button type="button" onclick="pagoMultiAgregarAdic(\'' + id + '\')" style="width:100%;margin-top:6px;padding:6px;background:none;border:1.5px dashed var(--gray-200);border-radius:6px;color:var(--navy);font-size:11px;font-weight:600;cursor:pointer">\u2795 Agregar adicional</button></div>';
   }).join('');
 
   var resumen = document.getElementById('pago-multi-resumen');
@@ -1762,7 +1801,7 @@ function pagoMultiActualizar() {
 function pagoMultiEditarAplicado(id, val) {
   if (!PAGO_MULTI_SEL[id]) return;
   var monto = Math.max(0, parseFloat(val) || 0);
-  var saldo = PAGO_MULTI_SEL[id].p.saldo || 0;
+  var saldo = pagoMultiSaldoEf(PAGO_MULTI_SEL[id]);
   if (monto > saldo) monto = saldo;
   PAGO_MULTI_SEL[id].aplicado = monto;
   pagoMultiActualizar();
@@ -2493,7 +2532,8 @@ async function pagoGuardarMultiple() {
   for (var i = 0; i < ids.length; i++) {
     var id = ids[i];
     var sel = PAGO_MULTI_SEL[id];
-    var saldoNuevo = Math.max(0, (sel.p.saldo || 0) - sel.aplicado);
+    var saldoNuevo = Math.max(0, pagoMultiSaldoEf(sel) - sel.aplicado);
+    var adicsLinea = (sel.adics || []).filter(function(a) { return a.monto > 0; }).map(function(a) { return { concepto: a.concepto, monto: a.monto }; });
     var notaPartes = [sel.p.folio, cliente, notas];
     if (factura) notaPartes.push('FAC:' + factura);
     var nota = notaPartes.filter(Boolean).join(' | ');
@@ -2504,7 +2544,8 @@ async function pagoGuardarMultiple() {
       comprobante_img: (i === 0 ? (_PAGO_FOTO || null) : null), // la foto del comprobante se adjunta solo una vez, en la primera línea
       presupuesto_id: sel.p.id
     };
-    lineas.push({ db: db, folio: sel.p.folio, saldoNuevo: saldoNuevo, presId: sel.p.id, presEstado: sel.p.estado });
+    if (adicsLinea.length) { db.adicionales = adicsLinea; db.notas = ((db.notas || '') + ' | ADICIONALES: ' + adicsLinea.map(function(a) { return a.concepto + ' $' + fmt(a.monto); }).join(', ')).slice(0, 500); }
+    lineas.push({ adics: adicsLinea, sumAd: adicsLinea.reduce(function(x, a) { return x + a.monto; }, 0), montoPres: parseFloat(sel.p.monto) || 0, db: db, folio: sel.p.folio, saldoNuevo: saldoNuevo, presId: sel.p.id, presEstado: sel.p.estado });
   }
 
   var fLabels = { transferencia: 'Transferencia bancaria', efectivo: 'Efectivo', tarjeta: 'Tarjeta cr\u00e9dito/d\u00e9bito', liga_retiro: 'Liga de retiro' };
@@ -2512,11 +2553,25 @@ async function pagoGuardarMultiple() {
     folioRB: folioRB, cliente: cliente, tel: tel, monto: total,
     fecha: fecha, concepto: concepto, forma: FORMA_SEL, formaLabel: fLabels[FORMA_SEL] || FORMA_SEL,
     notas: notas, factura: factura, foto: _PAGO_FOTO,
-    lineas: ids.map(function(id) { return { folio: PAGO_MULTI_SEL[id].p.folio, aplicado: PAGO_MULTI_SEL[id].aplicado, saldoNuevo: Math.max(0, (PAGO_MULTI_SEL[id].p.saldo || 0) - PAGO_MULTI_SEL[id].aplicado) }; })
+    lineas: ids.map(function(id) { return { folio: PAGO_MULTI_SEL[id].p.folio, aplicado: PAGO_MULTI_SEL[id].aplicado, adicionales: lineas.filter(function(l) { return l.presId === id; })[0].adics, saldoNuevo: Math.max(0, pagoMultiSaldoEf(PAGO_MULTI_SEL[id]) - PAGO_MULTI_SEL[id].aplicado) }; })
   });
   try { sessionStorage.setItem('barrcan_recibo_actual', _RECIBO); } catch(e) {}
 
+  var hayAdics = lineas.some(function(l) { return l.sumAd > 0; });
+  if (hayAdics && (!SYNC.online || !sb())) {
+    errEl.textContent = 'Los adicionales necesitan conexión para sumarse al presupuesto. Conéctate o quítalos.'; errEl.classList.add('visible');
+    if (btn) { btn.disabled = false; btn.textContent = 'Registrar Pago y Generar Recibo'; }
+    return;
+  }
   try {
+    // v4.41: primero se suman los adicionales al monto REAL de cada presupuesto
+    for (var k = 0; k < lineas.length; k++) {
+      var lk = lineas[k];
+      if (lk.sumAd > 0) {
+        var rAd = await sb().from('presupuestos_atrasados').update({ monto: lk.montoPres + lk.sumAd }).eq('id', lk.presId);
+        if (rAd.error) { errEl.textContent = 'No se pudieron guardar los adicionales de ' + lk.folio + ': ' + rAd.error.message; errEl.classList.add('visible'); if (btn) { btn.disabled = false; btn.textContent = 'Registrar Pago y Generar Recibo'; } return; }
+      }
+    }
     if (!SYNC.online || !sb()) {
       lineas.forEach(function(l) { guardarOffline(l.db); });
       mostrarPost(folioRB, total, tel);
@@ -3041,7 +3096,7 @@ function generarReciboMultiple(d) {
   var filas = d.lineas.map(function(l) {
     var sc = l.saldoNuevo <= 0 ? '#27AE60' : '#E67E22';
     return '<tr>'
-      + '<td style="font-family:monospace;font-size:7pt">' + esc(l.folio || '') + '</td>'
+      + '<td style="font-family:monospace;font-size:7pt">' + esc(l.folio || '') + ((l.adicionales && l.adicionales.length) ? '<div style="font-family:Arial;font-size:6.5pt;color:#1B3A5C;margin-top:2px">Adicionales: ' + l.adicionales.map(function(a) { return esc(a.concepto) + ' $' + fmt(a.monto); }).join(', ') + '</div>' : '') + '</td>'
       + '<td style="text-align:right;color:#27AE60;font-weight:700">$' + fmt(l.aplicado) + '</td>'
       + '<td style="text-align:right;font-weight:700;color:' + sc + '">' + (l.saldoNuevo <= 0 ? 'LIQUIDADO' : '$' + fmt(l.saldoNuevo)) + '</td>'
       + '</tr>';
