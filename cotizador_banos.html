@@ -11,6 +11,8 @@
 <script src="modulos/presupuesto_doc.js"></script>
 <!--
   BARRCAN · COTIZADOR: CANCELES DE BAÑO (standalone)
+  VERSION : v3.19.0
+  v3.19.0 - Bacalar: la mano de obra por defecto baja de $1,200 a $600 (solo fabricación). La instalación se vende aparte en la tienda (2 técnicos x 2 h x $400 + IVA = $1,860 en CDMX).
   VERSION : v3.18.0
   v3.18.0 - Bacalar con precios del catálogo ETC 2026 (kit AQUOS con tubo según ancho y acabado; antes $3,200-$4,800 fijos), 5 clips CV-08 (2 más para el fijo), policarbonato aleta POL-005 + hongo POL-013, vidrio 9mm a $1,100/m2 y herrajes sin dividir entre IVA (el catálogo ya es antes de IVA).
   VERSION : v3.17.2
@@ -683,8 +685,8 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--off-white);colo
           <input type="number" class="form-input" id="bc-precio-vid" value="1100" inputmode="decimal">
         </div>
         <div>
-          <label class="form-label">Mano de obra ($)</label>
-          <input type="number" class="form-input" id="bc-mdo" value="1200" inputmode="decimal">
+          <label class="form-label">Mano de obra &mdash; fabricaci&oacute;n ($)</label>
+          <input type="number" class="form-input" id="bc-mdo" value="600" inputmode="decimal">
         </div>
       </div>
       <div class="form-row">
@@ -1392,7 +1394,7 @@ function sb() {
 var SYNC = { online: true };
 window.addEventListener('online',  function() { SYNC.online = true;  detectar(); cbReintentarPendientes(); });
 window.addEventListener('offline', function() { SYNC.online = false; detectar(); });
-var APP_VERSION = 'v3.18.0';
+var APP_VERSION = 'v3.19.0';
 function detectar() {
   var dot = document.getElementById('conn-dot');
   var txt = document.getElementById('conn-status');
@@ -2568,7 +2570,7 @@ function cbCalcBacalar() {
   var kitDesc   = kitSel === 'auto' ? (L <= 1500 ? 'AQ-150' : L <= 2000 ? 'AQ-200' : 'AQ-300') : kitSel;
   var kitPrecio = BC_KITS[acab][kitDesc];
   var precioVid = parseFloat(document.getElementById('bc-precio-vid').value) || 1100;
-  var mdo       = parseFloat(document.getElementById('bc-mdo').value) || 1200;
+  var mdo       = parseFloat(document.getElementById('bc-mdo').value); if (!isFinite(mdo)) mdo = 600; // v3.19.0: solo fabricación; la instalación se vende aparte
   var gifPct    = (parseFloat(document.getElementById('bc-gif').value)||15) / 100;
   var utilPct   = (parseFloat(document.getElementById('bc-utilidad').value)||25) / 100;
   var gaPct     = (parseFloat(document.getElementById('bc-ga').value)||25) / 100;
