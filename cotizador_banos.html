@@ -11,6 +11,8 @@
 <script src="modulos/presupuesto_doc.js"></script>
 <!--
   BARRCAN · COTIZADOR: CANCELES DE BAÑO (standalone)
+  VERSION : v3.18.0
+  v3.18.0 - Bacalar con precios del catálogo ETC 2026 (kit AQUOS con tubo según ancho y acabado; antes $3,200-$4,800 fijos), 5 clips CV-08 (2 más para el fijo), policarbonato aleta POL-005 + hongo POL-013, vidrio 9mm a $1,100/m2 y herrajes sin dividir entre IVA (el catálogo ya es antes de IVA).
   VERSION : v3.17.2
   v3.17.2 - Las cuentas de depósito salen de modulos/cuentas_deposito.js: solo se imprimen las marcadas como activas en Configuración (ya no hay que editar el archivo).
   VERSION : v3.17.1
@@ -661,17 +663,24 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--off-white);colo
         </div>
       </div>
 
-      <label class="form-label">Kit AQUOS seg&uacute;n ancho</label>
+      <label class="form-label">Kit AQUOS (con tubo) &mdash; precio de cat&aacute;logo ETC 2026</label>
       <select class="form-select" id="bc-kit">
-        <option value="AQ-150|3200">AQ-150 — hasta 1.50m — $3,200</option>
-        <option value="AQ-200|3800" selected>AQ-200 — hasta 2.00m — $3,800</option>
-        <option value="AQ-300|4800">AQ-300 — hasta 3.00m — $4,800</option>
+        <option value="auto" selected>Autom&aacute;tico seg&uacute;n el ancho</option>
+        <option value="AQ-150">AQ-150 &mdash; tubo 1.50 m</option>
+        <option value="AQ-200">AQ-200 &mdash; tubo 2.00 m</option>
+        <option value="AQ-300">AQ-300 &mdash; tubo 3.00 m</option>
+      </select>
+      <label class="form-label">Acabado de herrajes</label>
+      <select class="form-select" id="bc-acab">
+        <option value="satin" selected>Satinado</option>
+        <option value="negro">Negro mate</option>
+        <option value="oro">Oro / pulido</option>
       </select>
 
       <div class="form-row">
         <div>
           <label class="form-label">Precio vidrio 9mm ($/m&sup2;)</label>
-          <input type="number" class="form-input" id="bc-precio-vid" value="480" inputmode="decimal">
+          <input type="number" class="form-input" id="bc-precio-vid" value="1100" inputmode="decimal">
         </div>
         <div>
           <label class="form-label">Mano de obra ($)</label>
@@ -708,7 +717,8 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--off-white);colo
         <div class="total-monto" id="bc-precio-final">$0</div>
         <div style="margin-top:10px">
           <div class="desglose-row"><span>Kit AQUOS</span><span id="bc-d-kit">$0</span></div>
-          <div class="desglose-row"><span>Clips CV-08</span><span id="bc-d-clips">$0</span></div>
+          <div class="desglose-row"><span>Clips CV-08 (&times;5)</span><span id="bc-d-clips">$0</span></div>
+          <div class="desglose-row"><span>Policarbonato aleta + hongo</span><span id="bc-d-pol">$0</span></div>
           <div class="desglose-row"><span>Vidrio <span id="bc-m2"></span>m&sup2;</span><span id="bc-d-vid">$0</span></div>
           <div class="desglose-row"><span>Mano de obra</span><span id="bc-d-mdo">$0</span></div>
           <div class="desglose-row"><span>GIF</span><span id="bc-d-gif">$0</span></div>
@@ -1382,7 +1392,7 @@ function sb() {
 var SYNC = { online: true };
 window.addEventListener('online',  function() { SYNC.online = true;  detectar(); cbReintentarPendientes(); });
 window.addEventListener('offline', function() { SYNC.online = false; detectar(); });
-var APP_VERSION = 'v3.17.2';
+var APP_VERSION = 'v3.18.0';
 function detectar() {
   var dot = document.getElementById('conn-dot');
   var txt = document.getElementById('conn-status');
@@ -2542,10 +2552,22 @@ function cbCalcBacalar() {
   var H = parseInt(document.getElementById('bc-alto').value)  || 0;
   if (L < 600 || H < 800) { toast('Medidas mínimas: 600×800mm'); return; }
 
-  var kitVal    = document.getElementById('bc-kit').value.split('|');
-  var kitDesc   = kitVal[0];
-  var kitPrecio = parseFloat(kitVal[1]) || 3800;
-  var precioVid = parseFloat(document.getElementById('bc-precio-vid').value) || 480;
+  // v3.18.0: precios del catálogo ETC Herrajes 2026 (Línea Cristal satín/pulido y Línea Black), ANTES de IVA.
+  // El kit ya incluye el tubo. Antes eran $3,200-$4,800 fijos que no venían del catálogo.
+  var BC_KITS = {
+    satin: { 'AQ-150': 1246.20, 'AQ-200': 1343.85, 'AQ-300': 1520.55 },
+    negro: { 'AQ-150': 1404.30, 'AQ-200': 1460.10, 'AQ-300': 1650.75 },
+    oro:   { 'AQ-150': 1357.80, 'AQ-200': 1483.35, 'AQ-300': 1701.90 }
+  };
+  var BC_CLIP_PZA = 111.55;        // CV-08 clip biselado 50x50
+  var BC_CLIPS_QTY = 5;            // 3 base + 2 adicionales para el fijo
+  var BC_POL_ALETA = 65.24;        // POL-005 aleta flexible tipo F
+  var BC_POL_HONGO = 44.36;        // POL-013 amortiguador (hongo)
+  var acab      = (document.getElementById('bc-acab') || {}).value || 'satin';
+  var kitSel    = document.getElementById('bc-kit').value;
+  var kitDesc   = kitSel === 'auto' ? (L <= 1500 ? 'AQ-150' : L <= 2000 ? 'AQ-200' : 'AQ-300') : kitSel;
+  var kitPrecio = BC_KITS[acab][kitDesc];
+  var precioVid = parseFloat(document.getElementById('bc-precio-vid').value) || 1100;
   var mdo       = parseFloat(document.getElementById('bc-mdo').value) || 1200;
   var gifPct    = (parseFloat(document.getElementById('bc-gif').value)||15) / 100;
   var utilPct   = (parseFloat(document.getElementById('bc-utilidad').value)||25) / 100;
@@ -2557,14 +2579,13 @@ function cbCalcBacalar() {
   var m2     = 2 * (L/2/1000) * (H/1000);
   var cVid   = m2 * precioVid;
   // Clips fijos: 3 pzas
-  var pClip  = (FL_PRECIOS['CV_108'] || 181.75) * FL_FACTOR;
-  var cClips = pClip * 3;
+  var cClips = BC_CLIP_PZA * BC_CLIPS_QTY;
+  var cPol   = BC_POL_ALETA + BC_POL_HONGO;
   // Kit AQUOS
   var cKit   = kitPrecio;
 
-  var costoHer  = cKit + cClips;
-  var costoMaterialesBruto = costoHer + cVid;
-  var costoMaterialesNeto  = costoMaterialesBruto / (1 + ivaComprasPct);
+  var costoHer  = cKit + cClips + cPol;       // catálogo ETC: precios antes de IVA
+  var costoMaterialesNeto  = costoHer + cVid / (1 + ivaComprasPct); // vidrio sí se maneja con IVA incluido
   var subtotal  = costoMaterialesNeto + mdo;
   var gif       = subtotal * gifPct;
   var ga        = subtotal * gaPct;
@@ -2577,7 +2598,7 @@ function cbCalcBacalar() {
   CB_RESULTADO = {
     tipo: 'bacalar', sistema: 'Bacalar ' + BC_SIS, kit: kitDesc,
     L: L, H: H, m2Vidrio: m2.toFixed(3),
-    costoKit: cKit, costoClips: cClips, costoVidrio: cVid,
+    costoKit: cKit, costoClips: cClips, costoPolicarbonato: cPol, acabado: acab, costoVidrio: cVid,
     mdoTotal: mdo, subtotal: subtotal, gif: gif, ga: ga, utilidad: utilidad, ivaMonto: ivaMonto,
     precioFinal: base
   };
@@ -2586,6 +2607,7 @@ function cbCalcBacalar() {
   document.getElementById('bc-m2').textContent           = m2.toFixed(2);
   document.getElementById('bc-d-kit').textContent        = fmt(cKit);
   document.getElementById('bc-d-clips').textContent      = fmt(cClips);
+  document.getElementById('bc-d-pol').textContent        = fmt(cPol);
   document.getElementById('bc-d-vid').textContent        = fmt(cVid);
   document.getElementById('bc-d-mdo').textContent        = fmt(mdo);
   document.getElementById('bc-d-gif').textContent        = fmt(gif);
