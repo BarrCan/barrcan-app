@@ -9,7 +9,8 @@
 <script src="modulos/garantia_hoja.js"></script>
 <!--
   BARRCAN · FIRMA DE GARANTÍA (página pública, sin PIN)
-  VERSION : v1.1 (2026-12-14)
+  VERSION : v1.2 (2026-12-26)
+  v1.2 - La garantía cuenta desde la fecha de ENTREGA y la hoja muestra la fecha de firma (la del cliente al firmar; si BarrCan la capturó a mano, esa).
   v1.1 - La firma de BarrCan se lee de la propia garantía (firma_barrcan_png, estampada desde Entregas); si no está, se busca en el presupuesto del mismo folio como antes.
   v1.0 - El cliente abre firmar_garantia.html?t=<código> desde WhatsApp, lee la garantía de 6 meses,
     escribe su nombre, confirma que fue informado de las 24 h de curado del silicón y firma con el dedo.
@@ -78,7 +79,7 @@ var TOKEN = new URLSearchParams(location.search).get('t') || '', G = null, FIRMA
 var WA_BARRCAN = '525615158415';
 function fechaHora(iso) { return new Date(iso).toLocaleString('es-MX', { timeZone: 'America/Mexico_City', dateStyle: 'long', timeStyle: 'short' }); }
 function opciones(conFirma) {
-  var o = { cliente: G.cliente || '', folio: G.folio, fechaIso: G.fecha_instalacion || '', desc: G.descripcion || '', firmaBarrcan: FIRMA_BC || '' };
+  var o = { cliente: G.cliente || '', folio: G.folio, fechaIso: G.fecha_instalacion || '', desc: G.descripcion || '', firmaBarrcan: FIRMA_BC || '', fechaFirma: G.fecha_firma_manual || '' };
   if (conFirma && G.firmado_at) o.firma = { nombre: G.firmado_por, png: G.firma_png, fecha: fechaHora(G.firmado_at), hash: G.firma_hash };
   return o;
 }
@@ -87,7 +88,7 @@ async function cargar() {
   var msg = document.getElementById('msg');
   if (!/^[A-Za-z0-9]{20,}$/.test(TOKEN)) { msg.innerHTML = '<b>Liga no válida.</b><br>Pida a BarrCan que se la envíe de nuevo.'; return; }
   try {
-    var r = await sb().from('firmas_garantia').select('id,folio,cliente,descripcion,fecha_instalacion,vence,firmado_at,firmado_por,firma_png,firma_hash,firma_barrcan_png').eq('token', TOKEN).limit(1);
+    var r = await sb().from('firmas_garantia').select('id,folio,cliente,descripcion,fecha_instalacion,vence,firmado_at,firmado_por,firma_png,firma_hash,firma_barrcan_png,fecha_firma_manual').eq('token', TOKEN).limit(1);
     if (r.error) throw r.error;
     G = (r.data || [])[0];
     if (!G) { msg.innerHTML = '<b>Esta garantía ya no está disponible.</b><br>Comuníquese con BarrCan: 56 1515 8415'; return; }

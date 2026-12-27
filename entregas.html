@@ -10,7 +10,8 @@
 <script src="modulos/garantia_hoja.js"></script>
 <!--
   BARRCAN &middot; MODULO: ENTREGAS DE PRODUCTO (standalone)
-  VERSION : v3.72.0
+  VERSION : v3.73.0
+  v3.73.0 - GARANTÍA DESDE LA ENTREGA + FECHA DE FIRMA: la hoja de garantía dice que los 6 meses cuentan desde la fecha de entrega y trae la "Fecha de firma" (sola si el cliente firma en pantalla o por liga; si no, se captura a mano en Historial → Garantía de 6 meses, y si no se captura queda en blanco para llenarla a mano).
   v3.72.0 - PDF MÁS RÁPIDO en Instalación: el comprobante se abre y se imprime en cuanto está armado, mientras las subidas siguen en segundo plano (antes esperaba garantía + HTML + JSON con fotos + guardado + recarga del historial). El HTML y el JSON suben al mismo tiempo y ya no se espera la recarga del historial.
   VERSION : v3.71.0
   v3.71.0 - GARANTÍA DESPUÉS DEL REPORTE: cada reporte de instalación del historial trae el botón "Garantía de 6 meses (firmar / enviar)": muestra quién ya firmó, permite firmar por BarrCan y mandar la liga al cliente por WhatsApp (o la copia firmada si ya firmó). Si el reporte es anterior a la firma electrónica, crea la liga en ese momento.
@@ -2523,7 +2524,7 @@ async function entCargarTecnicosDinamico() {
   }
 }
 
-var APP_VERSION = 'v3.72.0';
+var APP_VERSION = 'v3.73.0';
 function detectarConexion() {
   var b    = document.getElementById('conn-status');
   var wrap = document.querySelector('.offline-badge');
@@ -4018,7 +4019,7 @@ async function entFirmarGarantiaBtn() {
 // ya esté generado y la garantía no se haya firmado en ese momento. Si ese folio no tiene liga (reporte anterior a v3.69), se crea.
 function entGarantiaFechaIso(f) { var m = String(f || '').match(/^(\d{4}-\d{2}-\d{2})/); return m ? m[1] : ''; }
 async function entGarantiaAsegurar(r) {
-  var q = await sb().from('firmas_garantia').select('id,token,folio,firmado_at,firmado_por,firma_barrcan_at').eq('folio', r.folio).order('created_at', { ascending: false }).limit(1);
+  var q = await sb().from('firmas_garantia').select('id,token,folio,firmado_at,firmado_por,firma_barrcan_at,fecha_firma_manual').eq('folio', r.folio).order('created_at', { ascending: false }).limit(1);
   if (q.error) throw q.error;
   if (q.data && q.data[0]) return q.data[0];
   var fechaIso = entGarantiaFechaIso(r.fecha_entrega);
@@ -4026,7 +4027,7 @@ async function entGarantiaAsegurar(r) {
   var token = Array.from(a).map(function (x) { return x.toString(36).padStart(2, '0'); }).join('').replace(/[^A-Za-z0-9]/g, '').slice(0, 32);
   var datos = { token: token, folio: r.folio, cliente: (r.cliente_nombre || '').trim(), tel: r.cliente_tel || null, direccion: r.direccion || null, descripcion: r.descripcion || null,
     fecha_instalacion: fechaIso || null, vence: (fechaIso && window.BCGarantia) ? BCGarantia.vence(fechaIso) : null };
-  var ins = await sb().from('firmas_garantia').insert(datos).select('id,token,folio,firmado_at,firmado_por,firma_barrcan_at');
+  var ins = await sb().from('firmas_garantia').insert(datos).select('id,token,folio,firmado_at,firmado_por,firma_barrcan_at,fecha_firma_manual');
   if (ins.error) throw ins.error;
   return ins.data[0];
 }
@@ -4055,11 +4056,31 @@ function entGarantiaPintar(ov, G, r) {
     + '<div style="font-size:12.5px;line-height:1.7">'
     + (bcOk ? '&#9989; Firmada por BarrCan (' + f(G.firma_barrcan_at) + ')' : '&#9888;&#65039; Falta la firma de BarrCan') + '<br>'
     + (clOk ? '&#9989; Firmada por el cliente: ' + esc(G.firmado_por || '') + ' (' + f(G.firmado_at) + ')' : '&#9203; El cliente a&uacute;n no la firma') + '</div>'
+    + '<div style="font-size:12.5px;line-height:1.6;margin-top:10px;padding:8px 10px;background:#F5F7FA;border-radius:8px">'
+    + '<b>Inicio de la garant&iacute;a (fecha de entrega):</b> ' + esc(entGarantiaFechaIso(r.fecha_entrega) || '&mdash;') + '<br>'
+    + (clOk
+        ? '<b>Fecha de firma:</b> ' + f(G.firmado_at) + ' (firma electr&oacute;nica)'
+        : '<b>Fecha de firma</b> (si firm&oacute; en papel u otro medio):<div style="display:flex;gap:6px;margin-top:4px">'
+          + '<input type="date" id="ent-gar-ffirma" value="' + esc(G.fecha_firma_manual || '') + '" style="flex:1;padding:8px;border:1.5px solid #D5DCE4;border-radius:8px;font-size:14px">'
+          + '<button onclick="entGarantiaGuardarFechaFirma()" style="padding:8px 12px;border:none;border-radius:8px;background:#1B3A5C;color:#fff;font-weight:700;cursor:pointer">Guardar</button></div>')
+    + '</div>'
     + '<button onclick="entGarantiaAccion(\'firmar\')" style="' + b + 'background:' + (bcOk ? '#fff;border:1.5px solid #ccc;color:#1B3A5C' : '#27AE60;border:none;color:#fff') + '">' + (bcOk ? '&#9997;&#65039; Volver a firmar por BarrCan' : '&#9997;&#65039; Firmar por BarrCan') + '</button>'
     + '<button onclick="entGarantiaAccion(\'enviar\')" style="' + b + 'background:#25D366;border:none;color:#fff">' + (clOk ? '&#128228; Enviar copia al cliente (WhatsApp)' : '&#128242; Enviar para firma del cliente (WhatsApp)') + '</button>'
     + '<button onclick="document.getElementById(\'ent-gar-ov\').remove()" style="' + b + 'background:none;border:1.5px solid #ddd;color:#555;font-weight:400">Cerrar</button>'
     + '</div>';
   ov._G = G; ov._r = r;
+}
+async function entGarantiaGuardarFechaFirma() {
+  var ov = document.getElementById('ent-gar-ov'); if (!ov || !ov._G) return;
+  var inp = document.getElementById('ent-gar-ffirma'), v = inp ? inp.value : '';
+  if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) { toast('Fecha no v\u00E1lida'); return; }
+  try {
+    var up = await sb().from('firmas_garantia').update({ fecha_firma_manual: v || null }).eq('token', ov._G.token).select('id');
+    if (up.error) throw up.error;
+    if (!up.data || !up.data.length) { toast('No se pudo guardar la fecha'); return; }
+    ov._G.fecha_firma_manual = v || null;
+    toast(v ? '\u2705 Fecha de firma guardada' : 'Fecha de firma borrada');
+  } catch (err) { toast('No se pudo guardar la fecha: ' + err.message); }
 }
 async function entGarantiaAccion(que) {
   var ov = document.getElementById('ent-gar-ov'); if (!ov) return;

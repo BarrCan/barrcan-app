@@ -1,4 +1,5 @@
-// BARRCAN · modulos/garantia_hoja.js · v1.2 (2026-12-12) - acta de inspección (cancel existente)
+// BARRCAN · modulos/garantia_hoja.js · v1.3 (2026-12-26) - la garantía empieza en la fecha de ENTREGA; se agrega 'Fecha de firma'
+// (v1.2 2026-12-12) - acta de inspección (cancel existente)
 // (v1.1 2026-12-12) - agrega exclusión de hongo/moho en el silicón
 // (v1.0 2026-12-11)
 // Hoja de Garantía de 6 meses (HTML). La usan entregas.html (última página del Reporte de Instalación)
@@ -26,6 +27,9 @@ function hoja(o) {
   o = o || {};
   var cliente = o.cliente || '', folio = o.folio || '', fechaIso = o.fechaIso || '', desc = o.desc || '';
   var venceIso = vence(fechaIso);
+  // v1.3: fecha de firma = la de la firma electrónica; si no hay, la capturada a mano (o.fechaFirma, AAAA-MM-DD); si no, queda en blanco para llenarse
+  var fechaFirmaTxt = (o.firma && o.firma.png && o.firma.fecha) ? esc(String(o.firma.fecha).replace(/(,| a las| a la| a\.? ?m\.?).*$/,'').replace(/\s+\d{1,2}:\d{2}.*$/,'').trim())
+    : (o.fechaFirma ? fechaLarga(o.fechaFirma) : '____ / ____ / ________');
   function esc(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
   var li = function(t) { return '<li>' + t + '</li>'; };
   return '<div class="gx">'
@@ -50,7 +54,7 @@ function hoja(o) {
     + '<div class="gx-t">Garantía de 6 meses<small>Canceles de baño, ventanas y puertas</small></div></div>'
     + '<h3 style="border-top:0;margin-top:10px">1. Objeto y vigencia</h3>'
     + '<p>BarrCan garantiza durante <b>6 meses</b> los productos que fabrica e instala: canceles de baño, ventanas, puertas, fijos, mosquiteros, espejos y demás trabajos de cancelería de aluminio y vidrio.</p>'
-    + '<p>Los 6 meses se cuentan desde la fecha de instalación registrada en este reporte; si el producto se entrega sin instalar, desde la fecha de entrega. Cubre defectos de fabricación, de materiales y de instalación, y se hace válida con el folio de tu presupuesto o recibo.</p>'
+    + '<p>Los 6 meses se cuentan desde la <b>fecha de entrega</b> del trabajo, registrada en este reporte. Cubre defectos de fabricación, de materiales y de instalación, y se hace válida con el folio de tu presupuesto o recibo.</p>'
     + '<h3>2. Qué cubre, por rubro</h3>'
     + '<p>Todo lo que se lista se repara o se repone <b>sin costo y sin deducible</b>, con piezas y mano de obra incluidas.</p>'
     + '<table><tr><th>Rubro</th><th>Qué cubre</th></tr>'
@@ -91,8 +95,8 @@ function hoja(o) {
     + '</ul><p style="margin-top:5px">Esta garantía no sustituye los derechos que la ley otorga al consumidor. Al terminar los 6 meses puedes contratar la <b>Garantía Extendida</b> de 1 año: barrcan.com.mx/pages/garantia-extendida</p></div>'
     + '<div class="gx-dat"><h3>6. Datos de tu garantía</h3>'
     + '<table><tr><td class="k">Cliente</td><td>' + esc(cliente) + '</td><td class="k">Folio</td><td>' + esc(folio) + '</td></tr>'
-    + '<tr><td class="k">Producto o trabajo</td><td>' + (desc ? esc(desc) : '') + '</td><td class="k">Fecha de instalación</td><td>' + fechaLarga(fechaIso) + '</td></tr>'
-    + '<tr><td class="k">Vigente hasta (6 meses)</td><td colspan="3"><b>' + fechaLarga(venceIso) + '</b></td></tr></table>'
+    + '<tr><td class="k">Producto o trabajo</td><td>' + (desc ? esc(desc) : '') + '</td><td class="k">Fecha de entrega (inicio de la garantía)</td><td>' + fechaLarga(fechaIso) + '</td></tr>'
+    + '<tr><td class="k">Fecha de firma</td><td>' + fechaFirmaTxt + '</td><td class="k">Vigente hasta (6 meses)</td><td><b>' + fechaLarga(venceIso) + '</b></td></tr></table>'
     + '<div class="gx-al"><b>Curado del silicón</b><p>El cliente confirma que fue informado de las 24 horas de curado antes de usar la regadera y de los cuidados de limpieza de esta garantía.</p></div>'
     + '<div class="gx-fi">'
     + '<div>' + (o.firmaBarrcan ? '<img src="' + o.firmaBarrcan + '" class="gx-img">' : '<span class="gx-sp"></span>') + '<u>Por BarrCan · Mauricio Barrera Espinosa</u></div>'
