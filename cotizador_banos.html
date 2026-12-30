@@ -11,6 +11,8 @@
 <script src="modulos/presupuesto_doc.js"></script>
 <!--
   BARRCAN · COTIZADOR: CANCELES DE BAÑO (standalone)
+  VERSION : v3.21.0
+  v3.21.0 - Corredizo: mano de obra por defecto de $600 a $300 y vidrio templado 6mm a $600/m2 (clave nueva cc_vid_templado_6mm, solo para el corredizo; Frameless y los demás siguen con vid_templado_6mm = $700).
   VERSION : v3.20.0
   v3.20.0 - OPCIONALES AUTOMÁTICOS: al guardar un cancel (corredizo, escuadra, Bacalar, frameless) en el presupuesto se agrega solo una línea de INSTALACIÓN por cancel ($930 corredizo/escuadra/aluminio, $1,860 Bacalar/frameless, precios CDMX) marcada como OPCIONAL (el cliente la elige al firmar; no suma al monto). Casilla opcional para agregar también el DISEÑO ESMERILADO ($800 por cancel, editable). El precio del cancel queda SIN instalación, igual que la tienda.
   VERSION : v3.19.0
@@ -939,7 +941,7 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--off-white);colo
       <div class="form-row">
         <div>
           <label class="form-label">Mano de obra ($)</label>
-          <input type="number" class="form-input" id="cc-mdo" value="600" inputmode="decimal">
+          <input type="number" class="form-input" id="cc-mdo" value="300" inputmode="decimal">
         </div>
         <div>
           <label class="form-label">Utilidad (%)</label>
@@ -1402,7 +1404,7 @@ function sb() {
 var SYNC = { online: true };
 window.addEventListener('online',  function() { SYNC.online = true;  detectar(); cbReintentarPendientes(); });
 window.addEventListener('offline', function() { SYNC.online = false; detectar(); });
-var APP_VERSION = 'v3.20.0';
+var APP_VERSION = 'v3.21.0';
 function detectar() {
   var dot = document.getElementById('conn-dot');
   var txt = document.getElementById('conn-status');
@@ -1441,7 +1443,7 @@ var CC_PRECIOS = {
   escuadra_virgo: 539.66, escuadra_acuario: 980.00,
   color_incremento_pct: 8, glass810_incremento_pct: 15,
   kit_danubio_120: 916.61, kit_danubio_150: 973.29, kit_danubio_200: 1096.24,
-  vid_templado_8mm: 1000.00, vid_templado_10mm: 1270.00,
+  vid_templado_6mm: 600.00, vid_templado_8mm: 1000.00, vid_templado_10mm: 1270.00, // v3.21.0: 6mm propio del corredizo
   esmerilado_recargo: 800.00
 };
 
@@ -2363,7 +2365,7 @@ function ccCalcular() {
 
   // ── Vidrio ──
   var claveVid = cristalMM === 6 ? 'vid_templado_6mm' : ('vid_templado_' + cristalMM + 'mm');
-  var precioVidM2 = cristalMM === 6 ? FL_VID_BASE['6'] : (CC_PRECIOS[claveVid] || FL_VID_BASE['6']);
+  var precioVidM2 = cristalMM === 6 ? (CC_PRECIOS.vid_templado_6mm || FL_VID_BASE['6']) : (CC_PRECIOS[claveVid] || FL_VID_BASE['6']);
   var cVidBruto = m2Total * precioVidM2;
   // Recargo de esmerilado -- fijo por pieza (no por m²), igual a como
   // se observa en el precio de venta real de la tienda: el esmerilado
