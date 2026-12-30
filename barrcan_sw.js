@@ -48,6 +48,7 @@
 //    por uno: si alguno falla, los demás sí quedan.
 
 // v12 (04-oct-2026): precarga modulos/presupuesto_doc.js (documento oficial).
+// v56 (29-dic-2026): conceptos OPCIONALES en presupuestos (historial v3.37.0, firmar v1.9, presupuesto_doc v1.19).
 // v27 (17-nov-2026): opciones alternativas en presupuestos (historial v3.36.0, firmar v1.7, presupuesto_doc v1.14).
 // v26 (17-nov-2026): historial v3.35.1 (fix descripción de la línea base al aplicar descuento).
 // v25 (17-nov-2026): historial v3.35.0 (botón Aplicar descuento como línea del presupuesto).
@@ -69,7 +70,7 @@
 // v39 (12-dic-2026): garantías unificadas (6 meses base; extendida 10%/20% mín $990) en barrcan_app v36.3.0, cotizadores español/nacional/eurovent/servicios; garantia_hoja v1.1 (moho).
 // v38 (11-dic-2026): firma electrónica de la garantía (firmar_garantia.html v1.0, modulos/garantia_hoja.js, entregas v3.69.0).
 // v21 (14-oct-2026): librería de la base y html2pdf en caché propia que sobrevive a las versiones.
-const CACHE_VERSION = 'barrcan-v55'; // subir este número fuerza que TODOS los
+const CACHE_VERSION = 'barrcan-v56'; // subir este número fuerza que TODOS los
 // dispositivos descarten su caché vieja de una vez -- ya no debería
 // hacer falta subirlo por cada arreglo ahora que HTML es Network First,
 // pero sigue disponible por si algún día conviene un reinicio total.

@@ -12,6 +12,7 @@
 <!--
   BARRCAN · MÓDULO: HISTORIAL (standalone)
   VERSIÓN : v3.36.2
+  v3.37.0 - CONCEPTOS OPCIONALES: casilla "Opcional" en cada concepto (instalación, esmerilado...). El cliente decide al firmar (firmar.html v1.9); no suman al Monto base. Columna nueva: presupuestos_atrasados.opcionales_elegidos (jsonb).
   v3.36.2 - PDF del presupuesto más rápido: datos de empresa e imágenes se consultan en paralelo (y la lista de clientes ya no se baja completa en cada impresión).
   v3.36.1 - FIX: al quitar un concepto del presupuesto (ej. un espejo) el Monto y el Saldo ahora bajan solos; antes solo se ajustaban al quitar un descuento (CACN-204C).
   v3.36.0 - OPCIONES ALTERNATIVAS: cada concepto lleva un selector Común / Opción 1 / 2 / 3. Las opciones NO se suman: el documento muestra cada una con
@@ -1781,7 +1782,7 @@ window.addEventListener('offline', function() {
 
 // detectarConexion: igual que en la app principal
 // registra listeners Y actualiza el badge inmediatamente
-var APP_VERSION = 'v3.36.2';
+var APP_VERSION = 'v3.37.0';
 function detectarConexion() {
   var badge = document.getElementById('conn-status');
   if (badge) badge.textContent = (navigator.onLine ? 'Online' : 'Offline-First') + ' · ' + APP_VERSION;
@@ -1873,7 +1874,7 @@ async function presCargar() {
 
   try {
     var result = await sb().from('presupuestos_atrasados')
-      .select('id,folio,cliente,tel,dir,monto,saldo,descripcion,fecha,anio_referencia,estado,notas_internas,modulo,created_at,opcion_elegida,firma_token,firmado_at,firmado_por,firma_png,firma_hash,firma_barrcan_png,firma_barrcan_at,firma_barrcan_por,abono_visita_monto,abono_visita_ref,abono_visita_pago_id,nota_documento')
+      .select('id,folio,cliente,tel,dir,monto,saldo,descripcion,fecha,anio_referencia,estado,notas_internas,modulo,created_at,opcion_elegida,opcionales_elegidos,firma_token,firmado_at,firmado_por,firma_png,firma_hash,firma_barrcan_png,firma_barrcan_at,firma_barrcan_por,abono_visita_monto,abono_visita_ref,abono_visita_pago_id,nota_documento')
       .order('folio', { ascending: true })
       .range(0, 499);
 
@@ -2799,7 +2800,7 @@ async function presImprimir(idStr) {
   var _pre = await Promise.all([window.BCDoc.datosCliente ? window.BCDoc.datosCliente(p.folio, p.cliente) : Promise.resolve({}), presImagenesParaDoc(p)]);
   var emp = _pre[0] || {}, imgsDoc = _pre[1];
   var html = window.BCDoc.generar(piezas, p.folio || '', p.cliente || '', p.dir || '', fecha,
-    { total: parseFloat(p.monto) || 0, opcionElegida: p.opcion_elegida || null, empresa: emp.empresa, atencion: emp.atencion,
+    { total: parseFloat(p.monto) || 0, opcionElegida: p.opcion_elegida || null, opcionalesElegidos: Array.isArray(p.opcionales_elegidos) ? p.opcionales_elegidos : null, empresa: emp.empresa, atencion: emp.atencion,
       imagenes: imgsDoc,
       nota: p.nota_documento || '',
       abonoVisita: parseFloat(p.abono_visita_monto) > 0 ? { monto: parseFloat(p.abono_visita_monto), ref: p.abono_visita_ref || '' } : null,
@@ -2914,7 +2915,8 @@ function presRenderConceptos(notasInternasRaw) {
       resultado: p.resultado,
       unidades: Array.isArray(p.unidades) ? p.unidades : null,
       traslado: (p.traslado && typeof p.traslado === 'object') ? p.traslado : null, // v3.33.0
-      opcion: parseInt(p.opcion, 10) > 0 ? parseInt(p.opcion, 10) : null // v3.36.0
+      opcion: parseInt(p.opcion, 10) > 0 ? parseInt(p.opcion, 10) : null, // v3.36.0
+      opcional: !!p.opcional && !(parseInt(p.opcion, 10) > 0) // v3.37.0
     };
   });
   presDibujarConceptos();
@@ -2956,8 +2958,9 @@ function presDibujarConceptos() {
         + 'oninput="presConceptoEditar(' + i + ',\'precioUnitario\',this.value)">')
       + (esCargoObra
           ? (p.opcion ? '<div style="font-size:10px;color:var(--gold);text-align:center;font-weight:700">Opci\u00f3n ' + p.opcion + '</div>' : '')
-          : '<select onchange="presConceptoOpcion(' + i + ',this.value)" title="Opci\u00f3n alternativa (las opciones no se suman)" style="width:100%;padding:5px;border:1.5px solid var(--gray-200);border-radius:6px;font-size:11px;background:#fff">'
+          : '<select' + (p.opcional ? ' disabled' : '') + ' onchange="presConceptoOpcion(' + i + ',this.value)" title="Opci\u00f3n alternativa (las opciones no se suman)" style="width:100%;padding:5px;border:1.5px solid var(--gray-200);border-radius:6px;font-size:11px;background:#fff">'
             + ['', 1, 2, 3].map(function(o) { return '<option value="' + o + '"' + ((p.opcion || '') == o ? ' selected' : '') + '>' + (o ? 'Opci\u00f3n ' + o : 'Com\u00fan') + '</option>'; }).join('') + '</select>')
+      + (esCargoObra ? '' : '<label title="Opcional: el cliente decide si lo incluye al firmar; no suma al Monto" style="display:flex;gap:4px;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--gold)"><input type="checkbox"' + (p.opcional ? ' checked' : '') + (p.opcion ? ' disabled' : '') + ' onchange="presConceptoOpcional(' + i + ',this.checked)" style="width:15px;height:15px"> Opcional</label>')
       + '<div id="pres-pz-total-' + i + '" style="font-size:10px;color:var(--gray-400);text-align:center">$' + fmt(p.precio || 0) + '</div>'
       + '</div>'
       + btnRecalcular
@@ -3153,7 +3156,8 @@ function presConceptoEditar(idx, campo, valor) {
     pz.precio = Math.round(pu * cantNueva);
     var tAnt = obraTrasladoDe(pz); // v3.33.0: el traslado incluido crece o baja en proporción
     if (tAnt > 0 && cantNueva !== cantAnt) { pz.traslado.monto = Math.round(tAnt * cantNueva / cantAnt); pz._cambioTraslado = true; obraRevisarCambios(); }
-    if (pz.precio !== precioAnt) {
+    if (pz.precio !== precioAnt && pz.opcional) { presDibujarConceptos(); toast('Opcional: ahora $' + fmt(pz.precio) + ' (no cambia el Monto base)'); }
+    else if (pz.precio !== precioAnt) {
       var m = document.getElementById('pres-monto');
       if (m) { m.value = Math.round((parseFloat(m.value) || 0) + pz.precio - precioAnt); presMontoCambio(); }
       presDibujarConceptos();
@@ -3168,7 +3172,7 @@ function presConceptoEditar(idx, campo, valor) {
     var precioAnt2 = parseFloat(pz2.precio) || 0;
     pz2.precioUnitario = puN;
     pz2.precio = Math.round(puN * cant2);
-    if (pz2.precio !== precioAnt2) {
+    if (pz2.precio !== precioAnt2 && !pz2.opcional) {
       var m2 = document.getElementById('pres-monto');
       if (m2) { m2.value = Math.round((parseFloat(m2.value) || 0) + pz2.precio - precioAnt2); presMontoCambio(); }
     }
@@ -3224,9 +3228,21 @@ function presOpcionesRecalcMonto() {
   var ref = (pEd && pEd.opcion_elegida && ids.indexOf(parseInt(pEd.opcion_elegida, 10)) >= 0) ? parseInt(pEd.opcion_elegida, 10) : ids[0];
   var m = document.getElementById('pres-monto');
   if (!m) return;
-  var tot = PRES_CONCEPTOS.reduce(function(a, c) { var k = parseInt(c.opcion, 10) || 0; return (!k || k === ref) ? a + (parseFloat(c.precio) || 0) : a; }, 0);
+  var tot = PRES_CONCEPTOS.reduce(function(a, c) { var k = parseInt(c.opcion, 10) || 0; return (!c.opcional && (!k || k === ref)) ? a + (parseFloat(c.precio) || 0) : a; }, 0);
   m.value = Math.round(tot);
   presMontoCambio();
+}
+// v3.37.0: concepto OPCIONAL (el cliente decide si lo incluye al firmar). No suma al Monto: marcarlo lo resta del Monto, desmarcarlo lo regresa.
+function presConceptoOpcional(idx, on) {
+  var pz = PRES_CONCEPTOS[idx];
+  if (!pz || !!pz.opcional === !!on) return;
+  if (on && presHayOpciones()) { toast('Un concepto no puede ser opcional y de opción alternativa a la vez'); presDibujarConceptos(); return; }
+  var pFirm = (typeof PRES_CACHE !== 'undefined' && PRES_EDITANDO_ID) ? PRES_CACHE.filter(function(x) { return x.id === PRES_EDITANDO_ID; })[0] : null;
+  if (pFirm && pFirm.firmado_at && !confirm('Este presupuesto ya está FIRMADO por el cliente. Cambiar un opcional no modifica lo que ya firmó.\n\n¿Continuar?')) { presDibujarConceptos(); return; }
+  pz.opcional = !!on;
+  obraAjustarMonto(on ? -(parseFloat(pz.precio) || 0) : (parseFloat(pz.precio) || 0));
+  presDibujarConceptos();
+  toast(on ? '➕ Opcional: ya no suma al Monto (' + '$' + fmt(pz.precio || 0) + ' si el cliente lo elige)' : 'Concepto incluido en el Monto');
 }
 function presConceptoOpcion(idx, v) {
   if (!PRES_CONCEPTOS[idx]) return;
@@ -3241,7 +3257,7 @@ function presDescuentoOpciones(motivo, val) {
   var pFirm = (typeof PRES_CACHE !== 'undefined' && PRES_EDITANDO_ID) ? PRES_CACHE.filter(function(x) { return x.id === PRES_EDITANDO_ID; })[0] : null;
   if (pFirm && pFirm.firmado_at && !confirm('Este presupuesto ya está FIRMADO por el cliente.\n\nSi aplicas el descuento, el documento firmado ya no coincide: pide su aceptación por escrito.\n\n¿Aplicar de todos modos?')) return;
   PRES_CONCEPTOS = PRES_CONCEPTOS.filter(function(c) { return !(c.resultado && c.resultado.tipo === 'descuento'); });
-  var suma = function(f) { return PRES_CONCEPTOS.reduce(function(a, c) { return f(c) ? a + (parseFloat(c.precio) || 0) : a; }, 0); };
+  var suma = function(f) { return PRES_CONCEPTOS.reduce(function(a, c) { return (f(c) && !c.opcional) ? a + (parseFloat(c.precio) || 0) : a; }, 0); };
   var comunes = suma(function(c) { return !(parseInt(c.opcion, 10) > 0); });
   var resumen = [];
   presOpcionIds().forEach(function(k) {
@@ -3263,8 +3279,10 @@ function presBadgeOpciones(p) {
   var arr = []; try { arr = JSON.parse(p.notas_internas || '[]'); } catch (e) {}
   var ids = [];
   (Array.isArray(arr) ? arr : []).forEach(function(c) { var k = parseInt(c && c.opcion, 10); if (k > 0 && ids.indexOf(k) < 0) ids.push(k); });
-  if (!ids.length) return '';
-  return '<div style="font-size:10px;font-weight:700;color:var(--gold);margin-top:2px">🔀 ' + ids.length + ' opciones · ' + (p.opcion_elegida ? 'elegida: Opción ' + p.opcion_elegida : 'pendiente de elegir') + '</div>';
+  var nOp = (Array.isArray(arr) ? arr : []).filter(function(c) { return c && c.opcional && !(parseInt(c.opcion, 10) > 0); }).length; // v3.37.0
+  var bOp = nOp ? '<div style="font-size:10px;font-weight:700;color:var(--gold);margin-top:2px">➕ ' + nOp + ' opcional' + (nOp > 1 ? 'es' : '') + ' · ' + (Array.isArray(p.opcionales_elegidos) ? (p.opcionales_elegidos.length ? 'eligió ' + p.opcionales_elegidos.length : 'no eligió ninguno') : 'pendiente de elegir') + '</div>' : '';
+  if (!ids.length) return bOp;
+  return bOp + '<div style="font-size:10px;font-weight:700;color:var(--gold);margin-top:2px">🔀 ' + ids.length + ' opciones · ' + (p.opcion_elegida ? 'elegida: Opción ' + p.opcion_elegida : 'pendiente de elegir') + '</div>';
 }
 
 function presDescuentoAplicar() {
@@ -3309,7 +3327,7 @@ function presConceptoQuitar(idx) {
   PRES_CONCEPTOS.splice(idx, 1);
   // v3.36.1: al quitar CUALQUIER concepto el Monto baja su precio (antes solo se ajustaba con el descuento y el Saldo se quedaba igual).
   // Un descuento tiene precio negativo, así que al quitarlo el Monto sube de regreso (v3.35.0).
-  if (pQuit && !habiaOpciones) obraAjustarMonto(-(parseFloat(pQuit.precio) || 0));
+  if (pQuit && !habiaOpciones && !pQuit.opcional) obraAjustarMonto(-(parseFloat(pQuit.precio) || 0));
   else if (habiaOpciones && !presHayOpciones()) { // ya no quedan opciones: el Monto es la suma de lo que queda
     var mq = document.getElementById('pres-monto');
     mq.value = Math.round(PRES_CONCEPTOS.reduce(function(a, c) { return a + (parseFloat(c.precio) || 0); }, 0));
@@ -3902,7 +3920,7 @@ async function presGuardar() {
   };
   if (PRES_CONCEPTOS.length) {
     datos.notas_internas = JSON.stringify(PRES_CONCEPTOS.map(function(p) {
-      return { label: p.label, cantidad: p.cantidad || 1, precioUnitario: p.precioUnitario, precio: p.precio, resultado: p.resultado, unidades: p.unidades, traslado: p.traslado || undefined, opcion: p.opcion || undefined };
+      return { label: p.label, cantidad: p.cantidad || 1, precioUnitario: p.precioUnitario, precio: p.precio, resultado: p.resultado, unidades: p.unidades, traslado: p.traslado || undefined, opcion: p.opcion || undefined, opcional: p.opcional || undefined };
     }));
   }
 

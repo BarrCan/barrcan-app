@@ -1,5 +1,9 @@
 // ══════════════════════════════════════════════════════════════
 // BarrCan · DOCUMENTO OFICIAL DE PRESUPUESTO (compartido)
+// VERSION : v1.19   FECHA : 2026-12-29
+// v1.19 - CONCEPTOS OPCIONALES: un concepto con it.opcional=true (y sin it.opcion) es un extra que el cliente decide incluir o no (instalacion, esmerilado...).
+//   Sin eleccion (opciones.opcionalesElegidos null) se imprimen aparte, con su precio, y NO suman al total. Con eleccion (arreglo de indices base 0 del arreglo original)
+//   se imprimen solo los elegidos, como conceptos normales marcados 'Opcional incluido'. No cambia nada en presupuestos sin opcionales.
 // VERSION : v1.18   FECHA : 2026-12-17
 // v1.18 - Imprimir un presupuesto ya no baja toda la lista de clientes cada vez (caché de 30 min).
 // VERSION : v1.17   FECHA : 2026-12-01
@@ -216,6 +220,7 @@ function snGenerarDocumentoPresupuesto(items, folio, cliente, dir, fecha, opcion
   opciones = opciones || {};
   var fechaStr = fecha.toLocaleDateString('es-MX', { day: '2-digit', month: 'long', year: 'numeric' });
   // v1.14: opciones alternativas
+  items = items.map(function (it, i) { var c = {}; for (var k in it) c[k] = it[k]; c._ix = i; return c; }); // v1.19: indice original (para opcionales)
   var opcIds = [];
   items.forEach(function (it) { var k = parseInt(it.opcion, 10); if (k > 0 && opcIds.indexOf(k) < 0) opcIds.push(k); });
   opcIds.sort(function (a, b) { return a - b; });
@@ -223,6 +228,14 @@ function snGenerarDocumentoPresupuesto(items, folio, cliente, dir, fecha, opcion
   var hayOpc = opcIds.length > 0 && !opcElegida;
   if (opcIds.length && opcElegida) items = items.filter(function (it) { var k = parseInt(it.opcion, 10); return !k || k === opcElegida; });
   var opcDeIt = function (it) { return parseInt(it.opcion, 10) || 0; };
+  // v1.19: conceptos OPCIONALES (el cliente decide si los incluye)
+  var esOpcional = function (it) { return !!it.opcional && !(parseInt(it.opcion, 10) > 0); };
+  var opcionalesPend = [];
+  if (items.some(esOpcional)) {
+    var elegidosOp = Array.isArray(opciones.opcionalesElegidos) ? opciones.opcionalesElegidos.map(Number) : null;
+    if (elegidosOp) items = items.filter(function (it) { return !esOpcional(it) || elegidosOp.indexOf(it._ix) >= 0; });
+    else { opcionalesPend = items.filter(esOpcional); items = items.filter(function (it) { return !esOpcional(it); }); }
+  }
   var sumaIt = function (arr) { return arr.reduce(function (a, it) { return a + (parseFloat(it.precio) || 0); }, 0); };
   var comunes = items.filter(function (it) { return !opcDeIt(it); });
   var totalesOpc = {};
@@ -252,7 +265,7 @@ function snGenerarDocumentoPresupuesto(items, folio, cliente, dir, fecha, opcion
     }
     return '<div style="padding:6px 0;border-bottom:1px solid #eee;font-size:11pt">'
       + '<div style="display:flex;justify-content:space-between">'
-      + '<span>' + (idx + 1) + '. ' + esc(it.label) + detalle + '</span>'
+      + '<span>' + (idx + 1) + '. ' + esc(it.label) + detalle + (esOpcional(it) && Array.isArray(opciones.opcionalesElegidos) ? ' <span style="color:#1E7B3C;font-size:8.5pt;font-weight:700">\u00b7 Opcional incluido</span>' : '') + '</span>'
       + (parseFloat(it.precio) < 0
           ? '<span style="font-weight:700;white-space:nowrap;padding-left:12px;color:#27AE60">\u2212$' + fmt(-parseFloat(it.precio)) + '</span></div>'
           : '<span style="font-weight:700;white-space:nowrap;padding-left:12px">$' + fmt(it.precio) + '</span></div>')
@@ -276,6 +289,13 @@ function snGenerarDocumentoPresupuesto(items, folio, cliente, dir, fecha, opcion
     lista = listaDe(items, 0);
     if (opcIds.length && opcElegida) lista = '<div style="margin:0 0 6px;padding:5px 8px;background:#EAF6EE;color:#1E7B3C;font-size:9.5pt;font-weight:700;border-radius:4px">Opci\u00f3n elegida por el cliente: Opci\u00f3n ' + opcElegida + '</div>' + lista;
   }
+  var totOpcionales = opcionalesPend.reduce(function (a, it) { return a + (parseFloat(it.precio) || 0); }, 0);
+  var opcionalesHTML = opcionalesPend.length
+    ? opcHdr('CONCEPTOS OPCIONALES \u2014 USTED DECIDE SI LOS INCLUYE') + listaDe(opcionalesPend, items.length)
+      + '<div style="margin-top:8px;padding:8px 12px;border:1.5px solid #C8923A;border-radius:6px;background:#FFF8EE;font-size:9.5pt;color:#1B3A5C;line-height:1.45">'
+      + 'Los conceptos opcionales <strong>no est\u00e1n incluidos</strong> en el total de abajo. Al firmar usted marca cu\u00e1les desea agregar'
+      + (totOpcionales > 0 ? ' (hasta $' + fmt(totOpcionales) + ' adicionales)' : '') + '; el total y los pagos se recalculan con su elecci\u00f3n.</div>'
+    : '';
   var opcNotaHTML = '<div style="margin-top:12px;padding:9px 12px;border:1.5px solid #C8923A;border-radius:6px;background:#FFF8EE;font-size:9.5pt;color:#1B3A5C;line-height:1.45"><strong>Opciones alternativas:</strong> usted elige UNA. Los totales de cada opci\u00f3n <strong>no se suman</strong>. Al firmar indicar\u00e1 la opci\u00f3n elegida y el presupuesto quedar\u00e1 con su monto.'
     + (abonoV > 0 ? '<br>El pago de visita ya recibido ($' + fmt(abonoV) + ') se descuenta de la opci\u00f3n que elija.' : '') + '</div>';
   function tablaPagos(tot) {
@@ -311,12 +331,13 @@ function snGenerarDocumentoPresupuesto(items, folio, cliente, dir, fecha, opcion
     + (opciones.empresa ? '<div style="font-size:10.5pt;margin-bottom:2px">En atenci\u00f3n a: <strong>' + esc(opciones.atencion || cliente) + '</strong></div>' : '')
     + (dir ? '<div style="font-size:10pt;color:#666;margin-bottom:14px">' + esc(dir) + '</div>' : '<div style="margin-bottom:14px"></div>')
     + lista
+    + opcionalesHTML
     + (hayOpc ? opcNotaHTML : abonoV > 0
         ? '<div style="padding-top:12px;text-align:right;color:#1B3A5C">'
           + '<div style="font-size:10.5pt">Total del presupuesto&nbsp;&nbsp;<strong>$' + fmt(total) + '</strong></div>'
           + '<div style="font-size:10.5pt;color:#27AE60">Pago de visita descontado' + (opciones.abonoVisita.ref ? ' <span style="color:#888;font-size:8.5pt">(' + esc(opciones.abonoVisita.ref) + ')</span>' : '') + '&nbsp;&nbsp;<strong>\u2212$' + fmt(abonoV) + '</strong></div>'
           + '<div style="font-size:14pt;font-weight:900;margin-top:4px;border-top:1.5px solid #1B3A5C;padding-top:4px">Total a pagar&nbsp;&nbsp;$' + fmt(Math.max(0, total - abonoV)) + '</div></div>'
-        : '<div style="display:flex;justify-content:flex-end;padding-top:12px;font-size:14pt;font-weight:900;color:#1B3A5C">$' + fmt(total) + '</div>')
+        : '<div style="display:flex;justify-content:flex-end;align-items:baseline;gap:10px;padding-top:12px;font-size:14pt;font-weight:900;color:#1B3A5C">' + (opcionalesPend.length ? '<span style="font-size:9.5pt;font-weight:700">Total sin opcionales</span>' : '') + '<span>$' + fmt(total) + '</span></div>')
     + (opciones.nota ? '<div style="font-size:9.5pt;margin:12px 0 4px;color:#333;line-height:1.45"><strong>Nota:</strong> ' + esc(opciones.nota) + '</div>' : '')
     + '<div style="margin-top:24px;font-size:9pt;text-align:center;color:#1B3A5C;background:#F7F5F0;padding:10px;border-radius:6px">'
     + 'El presente presupuesto contempla los trabajos antes descritos, cualquier otro trabajo adicional se cotizar\u00e1. Estos precios est\u00e1n sujetos a cambios sin previo aviso.'
@@ -429,5 +450,5 @@ function snGenerarDocumentoPresupuesto(items, folio, cliente, dir, fecha, opcion
       return { empresa: String(f.empresa).trim(), atencion: f.nombre };
     } catch (e) { return {}; }
   }
-  window.BCDoc = { version: 'v1.18', conceptoDe: bcConceptoDe, generar: snGenerarDocumentoPresupuesto, diagrama: snDiagramaCorredizo, diagramaSvg: bcDiagramaSvg, esquema: bcEsquemaDeSistema, datosCliente: datosCliente };
+  window.BCDoc = { version: 'v1.19', conceptoDe: bcConceptoDe, generar: snGenerarDocumentoPresupuesto, diagrama: snDiagramaCorredizo, diagramaSvg: bcDiagramaSvg, esquema: bcEsquemaDeSistema, datosCliente: datosCliente };
 })();
