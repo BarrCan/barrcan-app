@@ -11,6 +11,8 @@
 <script src="modulos/presupuesto_doc.js"></script>
 <!--
   BARRCAN · COTIZADOR: CANCELES DE BAÑO (standalone)
+  VERSION : v3.20.0
+  v3.20.0 - OPCIONALES AUTOMÁTICOS: al guardar un cancel (corredizo, escuadra, Bacalar, frameless) en el presupuesto se agrega solo una línea de INSTALACIÓN por cancel ($930 corredizo/escuadra/aluminio, $1,860 Bacalar/frameless, precios CDMX) marcada como OPCIONAL (el cliente la elige al firmar; no suma al monto). Casilla opcional para agregar también el DISEÑO ESMERILADO ($800 por cancel, editable). El precio del cancel queda SIN instalación, igual que la tienda.
   VERSION : v3.19.0
   v3.19.0 - Bacalar: la mano de obra por defecto baja de $1,200 a $600 (solo fabricación). La instalación se vende aparte en la tienda (2 técnicos x 2 h x $400 + IVA = $1,860 en CDMX).
   VERSION : v3.18.0
@@ -488,6 +490,12 @@ body{font-family:'DM Sans',system-ui,sans-serif;background:var(--off-white);colo
       <button type="button" onclick="promoValidar()" style="padding:0 16px;background:var(--navy);color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer">Aplicar</button>
     </div>
     <div id="promo-resultado" style="font-size:11.5px;margin-top:8px"></div>
+  </div>
+  <!-- CONCEPTOS OPCIONALES (v3.20.0): se agregan solos al guardar y el cliente decide al firmar -->
+  <div class="wizard-card" style="margin-bottom:12px;border:1.5px solid rgba(200,146,58,.3)">
+    <div class="wizard-title">➕ Opcionales para el cliente <span style="font-weight:400;color:var(--gray-400);font-size:11px">(no suman al monto; el cliente los elige al firmar)</span></div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:700;margin-bottom:8px"><input type="checkbox" id="opc-inst" checked style="width:18px;height:18px"> Instalación por cada cancel (CDMX: $930 corredizo/escuadra · $1,860 Bacalar/frameless)</label>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:700"><input type="checkbox" id="opc-esm" style="width:18px;height:18px"> Diseño esmerilado por cancel $ <input type="number" id="opc-esm-precio" value="800" min="0" step="any" inputmode="decimal" style="width:80px;padding:5px;border:1.5px solid var(--gray-200);border-radius:6px;font-size:13px"></label>
   </div>
   <p class="section-sub">Canceles frameless &middot; Bacalar &middot; Escuadra aluminio</p>
 
@@ -1394,7 +1402,7 @@ function sb() {
 var SYNC = { online: true };
 window.addEventListener('online',  function() { SYNC.online = true;  detectar(); cbReintentarPendientes(); });
 window.addEventListener('offline', function() { SYNC.online = false; detectar(); });
-var APP_VERSION = 'v3.19.0';
+var APP_VERSION = 'v3.20.0';
 function detectar() {
   var dot = document.getElementById('conn-dot');
   var txt = document.getElementById('conn-status');
@@ -2869,6 +2877,27 @@ async function cbGuardarConPieza(cliente, tel, descNueva, precioNueva, resultado
   return cbGuardarConPiezas(cliente, tel, [{ label: descNueva, cantidad: 1, precioUnitario: precioNueva, precio: precioNueva, resultado: resultadoNueva }], clienteId, telId);
 }
 
+// v3.20.0: precios de INSTALACIÓN en CDMX (la tienda los vende aparte del cancel). Fuera de CDMX el precio se ajusta en el editor del historial.
+var CB_PRECIO_INSTALACION = { corredizo: 930, escuadra: 930, alupol: 930, bacalar: 1860, frameless: 1860 };
+var CB_NOMBRE_CANCEL = { corredizo: 'corredizo', escuadra: 'de escuadra', alupol: 'de aluminio', bacalar: 'Bacalar', frameless: 'frameless' };
+// Arma las líneas OPCIONALES (una por cancel) según las casillas de "Opcionales para el cliente".
+function cbOpcionalesDe(piezas) {
+  var inst = document.getElementById('opc-inst'), esm = document.getElementById('opc-esm'), pEsm = document.getElementById('opc-esm-precio');
+  var conInst = !!(inst && inst.checked), conEsm = !!(esm && esm.checked), precioEsm = Math.round(parseFloat(pEsm && pEsm.value) || 0);
+  var out = [];
+  (piezas || []).forEach(function(pz) {
+    var r = pz.resultado, tipo = r && r.tipo;
+    if (!tipo || !CB_PRECIO_INSTALACION[tipo]) return; // solo canceles con datos de cotizador (no conceptos manuales)
+    var med = (r.L && r.H) ? ' ' + r.L + ' x ' + r.H + ' mm' : '';
+    var n = Math.max(1, parseInt(pz.cantidad, 10) || 1);
+    for (var i = 0; i < n; i++) {
+      if (conInst) { var pi = CB_PRECIO_INSTALACION[tipo]; out.push({ label: 'Instalación de cancel ' + CB_NOMBRE_CANCEL[tipo] + med, cantidad: 1, precioUnitario: pi, precio: pi, resultado: null, unidades: null, opcional: true }); }
+      if (conEsm && precioEsm > 0) out.push({ label: 'Diseño esmerilado por cancel completo (diseño a elegir)' + med, cantidad: 1, precioUnitario: precioEsm, precio: precioEsm, resultado: null, unidades: null, opcional: true });
+    }
+  });
+  return out;
+}
+
 // Núcleo (v3.15.0): guarda UNA o VARIAS piezas en un solo folio (o las agrega, de una vez, a un folio que se continúa)
 async function cbGuardarConPiezas(cliente, tel, nuevas, clienteId, telId) {
   nuevas = nuevas.map(function(pz) { return Object.assign({}, pz); });
@@ -2888,6 +2917,7 @@ async function cbGuardarConPiezas(cliente, tel, nuevas, clienteId, telId) {
   }
   var sumaNuevas = nuevas.reduce(function(a, pz) { return a + pz.precio; }, 0);
   var descNuevas = nuevas.length === 1 ? nuevas[0].label : nuevas.map(function(pz) { return pz.label; }).join(' + ').slice(0, 200);
+  nuevas = nuevas.concat(cbOpcionalesDe(nuevas)); // v3.20.0: instalación / esmerilado como OPCIONALES (no entran a monto, saldo ni descripción)
 
   var hoy = new Date();
   var yy = String(hoy.getFullYear()).slice(-2), mm = String(hoy.getMonth()+1).padStart(2,'0'), dd = String(hoy.getDate()).padStart(2,'0');
