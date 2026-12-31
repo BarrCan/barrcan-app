@@ -9,6 +9,9 @@
 <script src="modulos/abrir_doc.js"></script>
 <!--
   BARRCAN · MÓDULO: PAGOS (standalone)
+  VERSIÓN : v4.42
+  FECHA   : 2026-12-31
+  v4.42 — REPORTE MENSUAL: tarjeta "Reporte mensual de pagos" que descarga un Excel del mes elegido, separado en Facturados y No facturados, con Resumen, IVA (÷1.16), cliente, dirección, presupuesto y anexo de fotos de comprobantes. Banco, # de movimiento y últimos 4 quedan para llenar (la app aún no los guarda).
   VERSIÓN : v4.41
   FECHA   : 2026-12-18
   v4.41 — "➕ Agregar adicional" también en "Este pago cubre varios proyectos" (por proyecto): suma al monto real del presupuesto, sube el saldo, queda en pagos.adicionales y se desglosa en el recibo múltiple.
@@ -1111,6 +1114,15 @@ select.form-select { padding-right: 36px; cursor: pointer; }
       <div id="pagos-lista"><div style="text-align:center;padding:14px;color:var(--gray-400);font-size:13px">Cargando...</div></div>
     </div>
 
+    <!-- REPORTE MENSUAL -->
+    <div class="wizard-card">
+      <div class="wizard-title" style="margin:0 0 8px">📊 Reporte mensual de pagos (Excel)</div>
+      <div style="font-size:11px;color:var(--gray-400);margin-bottom:8px">Separa facturados y no facturados, con IVA, cliente, dirección, presupuesto y fotos de comprobantes.</div>
+      <input type="month" id="rep-mes" class="form-input" style="margin-bottom:8px">
+      <button type="button" id="rep-btn" class="btn btn-sm btn-primary" style="width:100%" onclick="pagosReporteMensual()">Descargar Excel del mes</button>
+      <div id="rep-msg" style="font-size:11px;color:var(--gray-400);margin-top:6px"></div>
+    </div>
+
     <!-- POR FACTURAR -->
     <div class="wizard-card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
@@ -1383,7 +1395,7 @@ var SYNC = { online: navigator.onLine };
 window.addEventListener('online',  function() { SYNC.online = true;  detectarConexion(); pagosCargar(); pagoReintentarPendientes(); });
 window.addEventListener('offline', function() { SYNC.online = false; detectarConexion(); });
 
-var APP_VERSION = 'v4.41';
+var APP_VERSION = 'v4.42';
 function detectarConexion() {
   var badge = document.getElementById('conn-status');
   if (badge) badge.textContent = (navigator.onLine ? 'Online' : 'Offline-First') + ' \u00b7 ' + APP_VERSION;
@@ -2373,6 +2385,162 @@ function ordenarPagosCache() {
     return new Date(b.created_at || b.fecha_pago || 0) - new Date(a.created_at || a.fecha_pago || 0);
   });
 }
+
+
+/* ===== v4.42 REPORTE MENSUAL DE PAGOS (Excel con ExcelJS) ===== */
+function _repCargarExcelJS() {
+  return new Promise(function(ok, no) {
+    if (window.ExcelJS) return ok();
+    var sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+    sc.onload = function() { ok(); };
+    sc.onerror = function() { no(new Error('Sin conexión: no se pudo cargar la librería de Excel')); };
+    document.head.appendChild(sc);
+  });
+}
+async function pagosReporteMensual() {
+  var msg = document.getElementById('rep-msg'), btn = document.getElementById('rep-btn');
+  var mes = document.getElementById('rep-mes').value || new Date().toISOString().slice(0, 7);
+  if (!sb()) { msg.textContent = 'Sin conexión a la base.'; return; }
+  btn.disabled = true; msg.textContent = 'Generando…';
+  try {
+    await _repCargarExcelJS();
+    var y = +mes.slice(0, 4), m = +mes.slice(5, 7);
+    var ini = mes + '-01', fin = (m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0')) + '-01';
+    var r = await sb().from('pagos')
+      .select('id,monto,fecha_pago,forma_pago,concepto,notas,descripcion,presupuesto_id,folio_fiscal,comprobante_img,cliente_id')
+      .gte('fecha_pago', ini).lt('fecha_pago', fin).order('fecha_pago').order('created_at');
+    if (r.error) throw r.error;
+    var pagos = r.data || [];
+    if (!pagos.length) { msg.textContent = 'No hay pagos en ese mes.'; btn.disabled = false; return; }
+    var pids = pagos.map(function(p) { return p.presupuesto_id; }).filter(Boolean);
+    var pres = {};
+    if (pids.length) {
+      var rp = await sb().from('presupuestos_atrasados').select('id,folio,cliente').in('id', pids);
+      (rp.data || []).forEach(function(x) { pres[x.id] = x; });
+    }
+    var rc = await sb().from('clientes').select('nombre,direccion,dir_obra');
+    var cli = {}; (rc.data || []).forEach(function(c) { cli[(c.nombre || '').trim().toLowerCase()] = c; });
+    var CONC = { anticipo: 'Anticipo', segundo_pago: 'Segundo pago', liquidacion: 'Liquidación', pago_total: 'Pago total', visita: 'Visita técnica' };
+    var filas = pagos.map(function(p) {
+      var pr = pres[p.presupuesto_id] || {};
+      var nombre = pr.cliente || '';
+      if (!nombre && p.notas && p.notas.indexOf('|') >= 0) nombre = p.notas.split('|')[1].trim();
+      var c = cli[nombre.trim().toLowerCase()] || {};
+      var rb = (String(p.notas || '').match(/RECIBO:(RB-\d+)/) || [])[1] || '';
+      var fac = p.folio_fiscal || '';
+      var esFac = fac && !/^EFECTIVO/i.test(fac);
+      var forma = p.forma_pago || '';
+      return { p: p, rb: rb, fac: esFac ? fac : (fac ? fac : 'Pendiente de facturar'), esFac: esFac,
+        fecha: p.fecha_pago, monto: +p.monto || 0, forma: forma,
+        desc: (CONC[p.concepto] || p.concepto || '') + (p.descripcion ? ' — ' + p.descripcion : ''),
+        cliente: nombre, dir: c.direccion || c.dir_obra || '', folio: pr.folio || '', foto: p.comprobante_img || '' };
+    });
+    var wb = new ExcelJS.Workbook();
+    var AZ = 'FF1B3A5C';
+    var cols = [['Banco (origen)', 20], ['Factura', 22], ['Recibo de pago de factura (REP)', 18], ['Recibo de app', 12], ['Fecha', 12],
+      ['# de movimiento', 30], ['Cantidad (con IVA)', 15], ['Sin IVA', 14], ['IVA', 13], ['Descripción', 40], ['Tipo de transacción', 16],
+      ['Tarjeta / cuenta (últimos 4)', 14], ['Cliente', 28], ['Dirección', 32], ['Presupuesto', 26], ['Foto', 9]];
+    var ivaTasa = 0.16;
+    var resumen = wb.addWorksheet('Resumen');
+    var hojas = {};
+    function hoja(nombre, lista, titulo) {
+      var ws = wb.addWorksheet(nombre);
+      ws.getCell('A1').value = titulo + ' — ' + mes; ws.getCell('A1').font = { name: 'Arial', size: 13, bold: true };
+      ws.getCell('A2').value = 'Banco, # de movimiento y últimos 4 dígitos: la app aún no los guarda; llénalos desde el comprobante. IVA = cantidad ÷ 1.16 (la cantidad incluye IVA).';
+      ws.getCell('A2').font = { name: 'Arial', size: 9, italic: true };
+      var h = ws.getRow(4);
+      cols.forEach(function(c, i) {
+        var cell = h.getCell(i + 1); cell.value = c[0];
+        cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: AZ } };
+        cell.alignment = { wrapText: true, vertical: 'middle', horizontal: 'center' };
+        ws.getColumn(i + 1).width = c[1];
+      });
+      h.height = 36;
+      lista.forEach(function(f, k) {
+        var r = 5 + k, row = ws.getRow(r);
+        var vals = ['', f.fac, '', f.rb, f.fecha ? new Date(f.fecha + 'T12:00:00') : null, '', f.monto,
+          { formula: 'ROUND(G' + r + '/1.16,2)', result: Math.round(f.monto / (1 + ivaTasa) * 100) / 100 },
+          { formula: 'G' + r + '-H' + r, result: f.monto - Math.round(f.monto / (1 + ivaTasa) * 100) / 100 },
+          f.desc, f.forma, '', f.cliente, f.dir, f.folio, f.foto ? 'Sí' : '—'];
+        vals.forEach(function(v, i) {
+          var c = row.getCell(i + 1); c.value = v; c.font = { name: 'Arial', size: 10 };
+          c.alignment = { vertical: 'top', wrapText: true };
+        });
+        row.getCell(5).numFmt = 'dd/mm/yyyy';
+        [7, 8, 9].forEach(function(i) { row.getCell(i).numFmt = '$#,##0.00'; });
+        row.getCell(3).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2CC' } };
+      });
+      var n = lista.length, t = ws.getRow(5 + n);
+      t.getCell(6).value = 'TOTAL'; t.getCell(6).font = { name: 'Arial', size: 10, bold: true };
+      ['G', 'H', 'I'].forEach(function(L, i) {
+        var c = t.getCell(7 + i);
+        var tot = lista.reduce(function(a, f) { var s = Math.round(f.monto / (1 + ivaTasa) * 100) / 100; return a + (i === 0 ? f.monto : i === 1 ? s : f.monto - s); }, 0);
+        c.value = { formula: 'SUM(' + L + '5:' + L + (4 + n) + ')', result: tot };
+        c.numFmt = '$#,##0.00'; c.font = { name: 'Arial', size: 10, bold: true };
+      });
+      ws.views = [{ state: 'frozen', xSplit: 5, ySplit: 4 }];
+      hojas[nombre] = { n: n };
+      return ws;
+    }
+    var fa = filas.filter(function(f) { return f.esFac; }), nf = filas.filter(function(f) { return !f.esFac; });
+    hoja('Facturados', fa, 'Pagos FACTURADOS');
+    hoja('No facturados', nf, 'Pagos NO FACTURADOS');
+    // Resumen con fórmulas hacia las hojas
+    function rango(n, L, cnt) { return "'" + n + "'!" + L + '5:' + L + (4 + Math.max(cnt, 1)); }
+    var A = resumen;
+    A.getCell('A1').value = 'Reporte mensual de pagos — ' + mes; A.getCell('A1').font = { name: 'Arial', size: 13, bold: true };
+    ['Concepto', 'Pagos', 'Cantidad', 'Sin IVA', 'IVA'].forEach(function(t, i) {
+      var c = A.getRow(3).getCell(i + 1); c.value = t;
+      c.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: AZ } };
+    });
+    var sum = function(l) { return l.reduce(function(a, f) { return a + f.monto; }, 0); };
+    var filasRes = [
+      ['Facturados', fa.length, "SUM(" + rango('Facturados', 'G', fa.length) + ")", "SUM(" + rango('Facturados', 'H', fa.length) + ")", "SUM(" + rango('Facturados', 'I', fa.length) + ")"],
+      ['No facturados', nf.length, "SUM(" + rango('No facturados', 'G', nf.length) + ")", "SUM(" + rango('No facturados', 'H', nf.length) + ")", "SUM(" + rango('No facturados', 'I', nf.length) + ")"],
+      ['TOTAL DEL MES', fa.length + nf.length, 'C4+C5', 'D4+D5', 'E4+E5']];
+    filasRes.forEach(function(f, i) {
+      var row = A.getRow(4 + i);
+      row.getCell(1).value = f[0]; row.getCell(2).value = f[1];
+      for (var k = 2; k < 5; k++) { row.getCell(k + 1).value = { formula: f[k] }; row.getCell(k + 1).numFmt = '$#,##0.00'; }
+      for (var j = 1; j <= 5; j++) row.getCell(j).font = { name: 'Arial', size: 10, bold: i === 2 };
+    });
+    A.getColumn(1).width = 28; for (var q = 2; q <= 5; q++) A.getColumn(q).width = 16;
+    A.getCell('A9').value = 'Supuesto: la cantidad cobrada incluye IVA 16%.'; A.getCell('A9').font = { name: 'Arial', size: 9, italic: true };
+    // Anexo de fotos
+    var conFoto = filas.filter(function(f) { return f.foto; });
+    if (conFoto.length) {
+      var an = wb.addWorksheet('Anexo comprobantes');
+      an.getCell('A1').value = 'Comprobantes de pago'; an.getCell('A1').font = { name: 'Arial', size: 13, bold: true };
+      var top = 3;
+      conFoto.forEach(function(f, i) {
+        var col = i % 4, band = Math.floor(i / 4), t = 3 + band * 34;
+        var c = an.getCell(t, col * 2 + 1);
+        c.value = f.rb + ' · ' + f.fecha + ' · $' + f.monto.toFixed(2) + '\n' + f.cliente + '\n' + f.folio;
+        c.font = { name: 'Arial', size: 10, bold: true }; c.alignment = { wrapText: true, vertical: 'top' };
+        var mm = /^data:image\/(\w+);base64,/.exec(f.foto);
+        if (mm) {
+          var ext = mm[1] === 'jpg' ? 'jpeg' : mm[1];
+          var id = wb.addImage({ base64: f.foto, extension: ext });
+          an.addImage(id, { tl: { col: col * 2, row: t }, ext: { width: 300, height: 560 } });
+        }
+      });
+      for (var cc = 1; cc <= 8; cc++) an.getColumn(cc).width = 22;
+    }
+    var buf = await wb.xlsx.writeBuffer();
+    var blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Reporte_Pagos_' + mes + '.xlsx';
+    document.body.appendChild(a); a.click(); setTimeout(function() { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    msg.textContent = '✅ ' + filas.length + ' pagos · facturados ' + fa.length + ' ($' + fmt(sum(fa)) + ') · no facturados ' + nf.length + ' ($' + fmt(sum(nf)) + ')';
+  } catch (e) {
+    console.warn('pagosReporteMensual:', e);
+    msg.textContent = 'Error: ' + (e.message || e);
+  }
+  btn.disabled = false;
+}
+(function() { var i = document.getElementById('rep-mes'); if (i) i.value = new Date().toISOString().slice(0, 7); })();
 
 async function pagosCargar() {
   resetPaginacion();
