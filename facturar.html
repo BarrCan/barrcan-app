@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<script src="modulos/acceso.js"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>BarrCan &middot; Facturación</title>
+<!--
+  BARRCAN · MÓDULO: FACTURACIÓN (standalone)
+  VERSIÓN : v1.0
+  FECHA   : 2026-12-31
+  v1.0 - Primera versión. Dos pestañas:
+    1) PREPARAR FACTURA: eliges los pagos por facturar (mismo cliente), la app jala los datos del receptor
+       (RFC, CP, correo), la forma de pago y el total cobrado; tú (o quien tenga el rol Facturación) solo escoges
+       los conceptos del catálogo y el importe. Calcula subtotal, IVA 16% (redondeo por línea, igual que Ecofacturas)
+       y avisa si no cuadra con lo cobrado. Genera la hoja para capturar en Ecofacturas y, ya timbrada, se anota
+       serie-número y los pagos quedan como facturados (mismo folio_fiscal que Pagos > Por Facturar).
+    2) CATÁLOGO: conceptos fiscales (tabla conceptos_fiscales, cargada del export de Ecofacturas): buscar, editar,
+       desactivar y agregar. valor_ref es solo una referencia: el precio se captura en cada factura.
+  NO timbra: el timbrado sigue siendo en Ecofacturas (integración pendiente).
+-->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<style>
+:root{--navy:#1B3A5C;--blue:#2E6DA4;--gold:#C8923A;--off-white:#F7F5F0;--gray-100:#F0EDE8;--gray-200:#DDD9D2;--gray-300:#C9C4BC;--gray-400:#9A9590;--gray-600:#5A5652;--green:#2D7D46;--red:#C0392B;--amber:#E67E22;--radius:12px}
+*{box-sizing:border-box}
+body{margin:0;font-family:'DM Sans',system-ui,-apple-system,Segoe UI,sans-serif;background:var(--off-white);color:#222;font-size:14px}
+.header{background:var(--navy);color:#fff;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:10}
+.header a{color:#fff;text-decoration:none;font-size:13px}
+.header b{font-size:16px}
+.wrap{max-width:760px;margin:0 auto;padding:12px}
+.card{background:#fff;border:1px solid var(--gray-200);border-radius:var(--radius);padding:12px;margin-bottom:12px}
+.card h3{margin:0 0 8px;font-size:14px;color:var(--navy)}
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tab{flex:1;padding:10px;border:1.5px solid var(--gray-300);border-radius:10px;background:#fff;font-weight:700;color:var(--gray-600);cursor:pointer;font-size:13px}
+.tab.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+input,select,textarea{width:100%;padding:9px;border:1.5px solid var(--gray-200);border-radius:8px;font-size:13px;font-family:inherit;background:#fff}
+label{display:block;font-size:11px;font-weight:700;color:var(--navy);margin:8px 0 3px}
+.row{display:flex;gap:6px;align-items:center}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn{padding:10px 12px;border:none;border-radius:9px;background:var(--navy);color:#fff;font-weight:700;font-size:13px;cursor:pointer}
+.btn.sec{background:#fff;color:var(--navy);border:1.5px solid var(--navy)}
+.btn.red{background:#fff;color:var(--red);border:1.5px solid var(--red)}
+.btn:disabled{opacity:.5}
+.muted{color:var(--gray-400);font-size:11px}
+.pago{border:1.5px solid var(--gray-200);border-radius:10px;padding:8px;margin-bottom:6px;display:flex;gap:8px;align-items:flex-start;cursor:pointer;background:#fff}
+.pago.sel{border-color:var(--blue);background:rgba(46,109,164,.06)}
+.pago input{width:18px;height:18px;margin-top:2px;flex:0 0 auto}
+.ok{color:var(--green);font-weight:700}.mal{color:var(--red);font-weight:700}
+.linea{border:1.5px solid var(--gray-200);border-radius:10px;padding:8px;margin-bottom:6px;background:#FAFAF8}
+.chip{display:inline-block;font-size:10px;font-weight:700;padding:2px 6px;border-radius:8px;background:var(--gray-100);color:var(--gray-600);margin-right:4px}
+.chip.off{background:#fde8e6;color:var(--red)}
+pre{background:#F4F6F8;border:1px solid var(--gray-200);border-radius:8px;padding:10px;font-size:12px;white-space:pre-wrap;word-break:break-word;margin:6px 0}
+.res{max-height:240px;overflow:auto;border:1.5px solid var(--gray-200);border-radius:8px;margin-top:4px}
+.res div{padding:8px;border-bottom:1px solid var(--gray-100);cursor:pointer;font-size:12px}
+.res div:active{background:var(--gray-100)}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 14px;border-radius:10px;font-size:13px;opacity:0;pointer-events:none;transition:.2s;z-index:50;max-width:90%}
+#toast.on{opacity:1}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:40;display:none;overflow:auto}
+.modal.on{display:block}
+.modal .box{background:#fff;max-width:520px;margin:20px auto;border-radius:14px;padding:14px}
+</style>
+</head>
+<body>
+<div class="header"><a href="barrcan_brain.html">&larr; Portal</a><b>🧾 Facturación</b><span class="muted" style="color:#cfd8e3" id="ver">v1.0</span></div>
+<div class="wrap">
+  <div class="tabs">
+    <button class="tab on" id="t-prep" onclick="tab('prep')">Preparar factura</button>
+    <button class="tab" id="t-cat" onclick="tab('cat')">Catálogo</button>
+  </div>
+
+  <!-- ===== PREPARAR ===== -->
+  <div id="v-prep">
+    <div class="card">
+      <h3>1. Pagos por facturar</h3>
+      <div class="muted" id="pg-cont">Cargando…</div>
+      <input id="pg-buscar" placeholder="Buscar cliente o folio…" oninput="pagosRender()" style="margin:6px 0">
+      <div id="pg-lista"></div>
+    </div>
+
+    <div class="card" id="c-receptor" style="display:none">
+      <h3>2. Receptor</h3>
+      <div class="muted" id="rc-aviso"></div>
+      <label>Razón social / nombre (como en su constancia)</label><input id="rc-nombre">
+      <div class="grid2">
+        <div><label>RFC</label><input id="rc-rfc" style="text-transform:uppercase"></div>
+        <div><label>C.P. fiscal</label><input id="rc-cp" inputmode="numeric" maxlength="5"></div>
+      </div>
+      <div class="grid2">
+        <div><label>Régimen fiscal del receptor</label>
+          <select id="rc-reg">
+            <option value="">— elegir —</option>
+            <option value="601">601 General de Ley Personas Morales</option>
+            <option value="603">603 Personas Morales sin fines de lucro</option>
+            <option value="605">605 Sueldos y salarios</option>
+            <option value="606">606 Arrendamiento</option>
+            <option value="612">612 Personas Físicas con Act. Empresariales</option>
+            <option value="616">616 Sin obligaciones fiscales</option>
+            <option value="621">621 Incorporación Fiscal</option>
+            <option value="626">626 RESICO</option>
+            <option value="625">625 Plataformas tecnológicas</option>
+          </select></div>
+        <div><label>Uso de CFDI</label>
+          <select id="rc-uso">
+            <option value="G03">G03 Gastos en general</option>
+            <option value="G01">G01 Adquisición de mercancías</option>
+            <option value="I01">I01 Construcciones</option>
+            <option value="S01">S01 Sin efectos fiscales</option>
+          </select></div>
+      </div>
+      <label>Correo</label><input id="rc-mail" type="email">
+      <div class="muted" style="margin-top:6px">Regla del SAT: el nombre, RFC, C.P. y régimen deben ser <b>idénticos a su Constancia de Situación Fiscal</b>; si no, el timbrado se rechaza.</div>
+      <div class="grid2" style="margin-top:6px">
+        <div><label>Forma de pago</label><input id="rc-forma" readonly></div>
+        <div><label>Método</label><input id="rc-metodo" value="PUE Pago en una sola exhibición" readonly></div>
+      </div>
+    </div>
+
+    <div class="card" id="c-conceptos" style="display:none">
+      <h3>3. Conceptos</h3>
+      <input id="cp-buscar" placeholder="Buscar concepto (cancel, domo, barandal…)" oninput="catBuscarPicker()" autocomplete="off">
+      <div class="res" id="cp-res" style="display:none"></div>
+      <div id="cp-lineas" style="margin-top:8px"></div>
+      <div id="cp-totales"></div>
+    </div>
+
+    <div class="card" id="c-salida" style="display:none">
+      <h3>4. Hoja para capturar en Ecofacturas</h3>
+      <pre id="sal-txt"></pre>
+      <div class="row"><button class="btn" onclick="copiarHoja()">Copiar hoja</button><button class="btn sec" onclick="window.print()">Imprimir</button></div>
+      <hr style="border:none;border-top:1px solid var(--gray-200);margin:12px 0">
+      <h3>5. Ya timbrada: registrar el folio</h3>
+      <div class="row">
+        <select id="fo-serie" style="flex:0 0 auto;width:auto">
+          <option value="C">C — Aluminio/Vidrio</option><option value="D">D — ML/Tienda</option><option value="E">E — Stand</option>
+          <option value="A">A — Mantenimiento PC</option><option value="B">B — Serv. Admin</option>
+        </select>
+        <input id="fo-num" inputmode="numeric" placeholder="Número (ej. 1474)">
+      </div>
+      <button class="btn" style="width:100%;margin-top:8px" onclick="marcarFacturados()">Marcar pagos como facturados</button>
+    </div>
+  </div>
+
+  <!-- ===== CATÁLOGO ===== -->
+  <div id="v-cat" style="display:none">
+    <div class="card">
+      <div class="row"><input id="ct-buscar" placeholder="Buscar por clave, descripción o ID…" oninput="catRender()"><button class="btn" onclick="catEditar(null)">+ Nuevo</button></div>
+      <div class="row" style="margin-top:6px"><label style="margin:0;display:flex;gap:6px;align-items:center;font-weight:600"><input type="checkbox" id="ct-inact" onchange="catRender()" style="width:auto"> Mostrar desactivados</label><select id="ct-serie" onchange="catRender()" style="width:auto"><option value="">Todas las series</option><option>C</option><option>D</option><option>E</option><option>A</option><option>B</option></select></div>
+      <div class="muted" id="ct-cont" style="margin-top:6px"></div>
+    </div>
+    <div id="ct-lista"></div>
+  </div>
+</div>
+
+<div class="modal" id="m-cat"><div class="box">
+  <h3 style="margin-top:0" id="mc-tit">Concepto</h3>
+  <label>No. identificación</label><input id="mc-no">
+  <div class="grid2">
+    <div><label>Clave prod/serv (SAT)</label><input id="mc-cps" inputmode="numeric"></div>
+    <div><label>Clave unidad (SAT)</label><input id="mc-cu" style="text-transform:uppercase"></div>
+  </div>
+  <label>Descripción</label><textarea id="mc-desc" rows="4"></textarea>
+  <div class="grid2">
+    <div><label>Precio de referencia (sin IVA)</label><input id="mc-val" inputmode="decimal"></div>
+    <div><label>Serie</label><select id="mc-serie"><option>C</option><option>D</option><option>E</option><option>A</option><option>B</option></select></div>
+  </div>
+  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="mc-act" style="width:auto"> Activo (aparece al facturar)</label>
+  <div class="row" style="margin-top:10px"><button class="btn" onclick="catGuardar()">Guardar</button><button class="btn sec" onclick="cerrarModal()">Cancelar</button></div>
+</div></div>
+<div id="toast"></div>
+
+<script>
+var SB_URL='https://rmngjtzupukhylxlgcww.supabase.co', SB_KEY='sb_publishable_udZ-NNvSLrSaDk2dBRPwMg_IQCZ4N2I', _sb=null;
+function sb(){ if(!_sb && window.supabase) _sb=window.supabase.createClient(SB_URL,SB_KEY,{db:{schema:'barrcan'},auth:{persistSession:true,storageKey:'barrcan_auth'}}); return _sb; }
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function fmt(n){ return Number(n||0).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function r2(n){ return Math.round((n+Number.EPSILON)*100)/100; }
+function toast(m){ var t=document.getElementById('toast'); t.textContent=m; t.classList.add('on'); clearTimeout(t._h); t._h=setTimeout(function(){t.classList.remove('on')},3200); }
+function $(id){ return document.getElementById(id); }
+
+var CAT=[], PAGOS=[], CLIS=[], SEL={}, LINEAS=[], EDIT_NO=null;
+
+function tab(t){
+  $('v-prep').style.display=t==='prep'?'':'none'; $('v-cat').style.display=t==='cat'?'':'none';
+  $('t-prep').classList.toggle('on',t==='prep'); $('t-cat').classList.toggle('on',t==='cat');
+  if(t==='cat') catRender();
+}
+
+/* ====================== CARGA ====================== */
+async function cargar(){
+  if(!sb()){ toast('Sin conexión'); return; }
+  var r=await sb().from('conceptos_fiscales').select('*').order('no_identificacion');
+  if(r.error){ toast('Catálogo: '+r.error.message); } else CAT=r.data||[];
+  var p=await sb().from('pagos').select('id,monto,fecha_pago,forma_pago,concepto,notas,cliente_nombre_ref,folio_referencia,presupuesto_id,facturado,folio_fiscal').eq('facturado',false).order('fecha_pago',{ascending:true}).limit(300);
+  if(p.error){ $('pg-cont').textContent='Error: '+p.error.message; } else PAGOS=p.data||[];
+  var c=await sb().from('clientes').select('nombre,rfc,cp,email');
+  CLIS=(c.data||[]);
+  var ids=PAGOS.map(function(x){return x.presupuesto_id}).filter(Boolean);
+  if(ids.length){ var pr=await sb().from('presupuestos_atrasados').select('id,folio,cliente').in('id',ids); var m={}; (pr.data||[]).forEach(function(x){m[x.id]=x}); PAGOS.forEach(function(x){ x._pres=m[x.presupuesto_id]||null; }); }
+  pagosRender();
+}
+function clienteDe(p){
+  if(p._pres&&p._pres.cliente) return p._pres.cliente;
+  if(p.cliente_nombre_ref) return p.cliente_nombre_ref;
+  var pt=(p.notas||'').split('|'); return pt[1]?pt[1].trim():'';
+}
+function reciboDe(p){ var m=(p.notas||'').match(/RECIBO:\s*([A-Za-z0-9\-]+)/); return m?m[1]:''; }
+
+/* ====================== PAGOS ====================== */
+function pagosRender(){
+  var q=($('pg-buscar').value||'').toLowerCase();
+  var lista=PAGOS.filter(function(p){ var t=(clienteDe(p)+' '+(p._pres?p._pres.folio:'')+' '+reciboDe(p)).toLowerCase(); return !q||t.indexOf(q)>=0; });
+  var tot=PAGOS.reduce(function(a,p){return a+(+p.monto||0)},0);
+  $('pg-cont').textContent=PAGOS.length+' pago(s) sin factura · $'+fmt(tot);
+  $('pg-lista').innerHTML=lista.map(function(p){
+    var on=!!SEL[p.id];
+    return '<label class="pago'+(on?' sel':'')+'"><input type="checkbox" '+(on?'checked':'')+' onchange="togglePago(\''+p.id+'\',this.checked)">'
+      +'<div style="flex:1;min-width:0"><div style="font-weight:700;color:var(--navy)">'+esc(clienteDe(p)||'(sin cliente)')+'</div>'
+      +'<div class="muted">'+esc(p.fecha_pago)+' · '+esc(reciboDe(p))+' · '+esc(p.forma_pago||'')+(p._pres?' · <span style="font-family:monospace">'+esc(p._pres.folio)+'</span>':'')+'</div></div>'
+      +'<b>$'+fmt(p.monto)+'</b></label>';
+  }).join('')||'<div class="muted">Sin pagos pendientes</div>';
+}
+function togglePago(id,on){
+  if(on) SEL[id]=true; else delete SEL[id];
+  pagosRender(); actualizarPaneles();
+}
+function pagosSel(){ return PAGOS.filter(function(p){return SEL[p.id]}); }
+function totalCobrado(){ return r2(pagosSel().reduce(function(a,p){return a+(+p.monto||0)},0)); }
+
+var FORMAS={transferencia:'03 Transferencia electrónica de fondos',efectivo:'01 Efectivo',tarjeta:'04 Tarjeta de crédito / 28 débito (según la tarjeta)',liga_retiro:'99 Por definir (revisar)'};
+function actualizarPaneles(){
+  var ps=pagosSel(), hay=ps.length>0;
+  ['c-receptor','c-conceptos','c-salida'].forEach(function(i){ $(i).style.display=hay?'':'none'; });
+  if(!hay) return;
+  var nombres={}; ps.forEach(function(p){ nombres[clienteDe(p)]=1; });
+  var ns=Object.keys(nombres);
+  $('rc-aviso').innerHTML=ns.length>1?'<span class="mal">⚠ Elegiste pagos de varios clientes: '+esc(ns.join(', '))+'. Una factura es para un solo receptor.</span>':'';
+  if(ns.length===1 && $('rc-nombre')._para!==ns[0]){
+    $('rc-nombre')._para=ns[0]; $('rc-nombre').value=ns[0];
+    var c=CLIS.filter(function(x){return (x.nombre||'').trim().toLowerCase()===ns[0].trim().toLowerCase()})[0]||{};
+    $('rc-rfc').value=c.rfc||''; $('rc-cp').value=c.cp||''; $('rc-mail').value=c.email||'';
+    var memo={}; try{ memo=JSON.parse(localStorage.getItem('barrcan_fact_receptores')||'{}'); }catch(e){}
+    var m=memo[(c.rfc||'').toUpperCase()]; if(m){ $('rc-nombre').value=m.nombre||$('rc-nombre').value; $('rc-reg').value=m.reg||''; $('rc-uso').value=m.uso||'G03'; if(m.cp) $('rc-cp').value=m.cp; }
+    else { $('rc-reg').value=''; $('rc-uso').value='G03'; }
+  }
+  var formas={}; ps.forEach(function(p){ formas[FORMAS[p.forma_pago]||p.forma_pago||'—']=1; });
+  var fs=Object.keys(formas); $('rc-forma').value=fs.length>1?'VARIAS: '+fs.join(' / ')+' (revisar)':fs[0];
+  lineasRender();
+}
+
+/* ====================== CONCEPTOS ====================== */
+function catBuscarPicker(){
+  var q=($('cp-buscar').value||'').toLowerCase().trim(), box=$('cp-res');
+  if(q.length<2){ box.style.display='none'; return; }
+  var r=CAT.filter(function(c){ return c.activo && (c.no_identificacion+' '+c.descripcion+' '+c.clave_prod_serv).toLowerCase().indexOf(q)>=0; }).slice(0,25);
+  box.style.display='';
+  box.innerHTML=r.map(function(c){ return '<div onclick="agregarLinea(\''+esc(c.no_identificacion).replace(/'/g,"\\'")+'\')"><b>'+esc(c.no_identificacion)+'</b> <span class="chip">'+esc(c.clave_prod_serv)+'</span><span class="chip">'+esc(c.clave_unidad)+'</span><br>'+esc(c.descripcion)+'</div>'; }).join('')||'<div class="muted">Sin resultados</div>';
+}
+function agregarLinea(no){
+  var c=CAT.filter(function(x){return x.no_identificacion===no})[0]; if(!c) return;
+  var usado=LINEAS.reduce(function(a,l){return a+(+l.importe||0)},0);
+  var resto=Math.max(0,r2(totalCobrado()-usado));
+  LINEAS.push({no:c.no_identificacion,cps:c.clave_prod_serv,cu:c.clave_unidad,desc:c.descripcion,cant:1,importe:resto,serie:c.serie});
+  $('cp-buscar').value=''; $('cp-res').style.display='none';
+  if(c.serie && c.serie!=='C') $('fo-serie').value=c.serie;
+  lineasRender();
+}
+function lineaSet(i,campo,v){ var l=LINEAS[i]; if(!l) return; if(campo==='desc') l.desc=v; else l[campo]=Math.max(campo==='cant'?0.01:0,parseFloat(v)||0); lineasRender(true); }
+function lineaQuitar(i){ LINEAS.splice(i,1); lineasRender(); }
+function calc(){
+  var sub=0,iva=0;
+  var det=LINEAS.map(function(l){ var s=r2(l.importe/1.16); var vu=r2(s/(l.cant||1)); var imp=r2(vu*l.cant); var iv=r2(imp*0.16); sub+=imp; iva+=iv; return {vu:vu,imp:imp,iva:iv}; });
+  return {det:det,sub:r2(sub),iva:r2(iva),total:r2(sub+iva)};
+}
+function lineasRender(soloTotales){
+  var k=calc(), cobrado=totalCobrado();
+  if(!soloTotales){
+    $('cp-lineas').innerHTML=LINEAS.map(function(l,i){
+      return '<div class="linea"><div class="row" style="justify-content:space-between"><b>'+esc(l.no)+'</b><span><span class="chip">'+esc(l.cps)+'</span><span class="chip">'+esc(l.cu)+'</span><button class="btn red" style="padding:3px 8px;font-size:11px" onclick="lineaQuitar('+i+')">Quitar</button></span></div>'
+        +'<textarea rows="2" style="margin-top:4px" onchange="lineaSet('+i+',\'desc\',this.value)">'+esc(l.desc)+'</textarea>'
+        +'<div class="grid2"><div><label>Cantidad</label><input inputmode="decimal" value="'+l.cant+'" onchange="lineaSet('+i+',\'cant\',this.value)"></div>'
+        +'<div><label>Importe CON IVA</label><input inputmode="decimal" value="'+(l.importe||'')+'" onchange="lineaSet('+i+',\'importe\',this.value)"></div></div>'
+        +'<div class="muted" id="ln-'+i+'"></div></div>';
+    }).join('')||'<div class="muted">Busca y agrega al menos un concepto.</div>';
+  }
+  LINEAS.forEach(function(l,i){ var e=$('ln-'+i); if(e) e.textContent='Valor unitario sin IVA $'+fmt(k.det[i].vu)+' · Importe $'+fmt(k.det[i].imp)+' · IVA $'+fmt(k.det[i].iva); });
+  var dif=r2(k.total-cobrado);
+  $('cp-totales').innerHTML='<div class="row" style="justify-content:space-between"><span>Subtotal</span><b>$'+fmt(k.sub)+'</b></div>'
+    +'<div class="row" style="justify-content:space-between"><span>IVA 16%</span><b>$'+fmt(k.iva)+'</b></div>'
+    +'<div class="row" style="justify-content:space-between;font-size:16px"><span>Total factura</span><b>$'+fmt(k.total)+'</b></div>'
+    +'<div class="row" style="justify-content:space-between"><span>Total cobrado (pagos)</span><b>$'+fmt(cobrado)+'</b></div>'
+    +'<div style="margin-top:4px">'+(Math.abs(dif)<0.005?'<span class="ok">✓ Cuadra con lo cobrado</span>':(Math.abs(dif)<=0.05?'<span style="color:var(--amber);font-weight:700">Diferencia de centavos: $'+fmt(dif)+' (ajusta el importe de una línea)</span>':'<span class="mal">⚠ No cuadra: la factura difiere $'+fmt(dif)+' de lo cobrado</span>'))+'</div>';
+  hojaRender(k);
+}
+
+/* ====================== HOJA / SALIDA ====================== */
+function hojaTexto(k){
+  var ps=pagosSel(); if(!ps.length) return '';
+  var L=[];
+  L.push('RECEPTOR');
+  L.push('Nombre: '+$('rc-nombre').value.trim());
+  L.push('RFC: '+$('rc-rfc').value.trim().toUpperCase()+'   C.P.: '+$('rc-cp').value.trim());
+  L.push('Régimen: '+($('rc-reg').value||'(falta)')+'   Uso CFDI: '+$('rc-uso').value);
+  if($('rc-mail').value.trim()) L.push('Correo: '+$('rc-mail').value.trim());
+  L.push(''); L.push('PAGO'); L.push('Forma de pago: '+$('rc-forma').value); L.push('Método: PUE   Moneda: MXN');
+  L.push(''); L.push('CONCEPTOS');
+  LINEAS.forEach(function(l,i){ L.push((i+1)+'. ['+l.no+'] Clave SAT '+l.cps+' · Unidad '+l.cu+' · Cant. '+l.cant+' · Valor unit. $'+fmt(k.det[i].vu)+' (sin IVA) · IVA 16% $'+fmt(k.det[i].iva)); L.push('   '+l.desc); });
+  L.push(''); L.push('Subtotal $'+fmt(k.sub)+'  IVA $'+fmt(k.iva)+'  TOTAL $'+fmt(k.total));
+  L.push('Ref. pagos: '+ps.map(function(p){return (reciboDe(p)||'s/r')+' $'+fmt(p.monto)}).join(', '));
+  return L.join('\n');
+}
+function hojaRender(k){ $('sal-txt').textContent=hojaTexto(k||calc()); }
+['rc-nombre','rc-rfc','rc-cp','rc-reg','rc-uso','rc-mail'].forEach(function(id){ document.addEventListener('DOMContentLoaded',function(){ $(id).addEventListener('input',function(){ if(pagosSel().length) hojaRender(); }); }); });
+function copiarHoja(){
+  var t=$('sal-txt').textContent;
+  var rfc=$('rc-rfc').value.trim().toUpperCase();
+  if(rfc){ try{ var m=JSON.parse(localStorage.getItem('barrcan_fact_receptores')||'{}'); m[rfc]={nombre:$('rc-nombre').value.trim(),reg:$('rc-reg').value,uso:$('rc-uso').value,cp:$('rc-cp').value.trim()}; localStorage.setItem('barrcan_fact_receptores',JSON.stringify(m)); }catch(e){} }
+  (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){toast('Hoja copiada')},function(){ var ta=document.createElement('textarea'); ta.value=t; document.body.appendChild(ta); ta.select(); try{document.execCommand('copy');toast('Hoja copiada')}catch(e){toast('No se pudo copiar')} ta.remove(); });
+}
+
+/* ====================== MARCAR FACTURADOS ====================== */
+async function marcarFacturados(){
+  var ps=pagosSel(); if(!ps.length) return;
+  var num=$('fo-num').value.trim(); if(!/^\d+$/.test(num)){ toast('Escribe el número de la factura (solo dígitos)'); return; }
+  var folio=$('fo-serie').value+'-'+num;
+  var k=calc(), dif=r2(k.total-totalCobrado());
+  if(Math.abs(dif)>0.05 && !confirm('La factura no cuadra con lo cobrado (diferencia $'+fmt(dif)+').\n\n¿Marcar de todos modos como facturados con folio '+folio+'?')) return;
+  if(!confirm('Marcar '+ps.length+' pago(s) como facturados con el folio '+folio+'?')) return;
+  var ids=ps.map(function(p){return p.id});
+  var r=await sb().from('pagos').update({facturado:true,folio_fiscal:folio}).in('id',ids).eq('facturado',false);
+  if(r.error){ toast('Error: '+r.error.message); return; }
+  toast('Listo: '+ids.length+' pago(s) con folio '+folio);
+  SEL={}; LINEAS=[]; $('fo-num').value=''; $('rc-nombre')._para=null;
+  await cargar(); actualizarPaneles();
+}
+
+/* ====================== CATÁLOGO ====================== */
+function catRender(){
+  var q=($('ct-buscar').value||'').toLowerCase().trim(), inact=$('ct-inact').checked, sr=$('ct-serie').value;
+  var r=CAT.filter(function(c){ return (inact||c.activo) && (!sr||c.serie===sr) && (!q||(c.no_identificacion+' '+c.descripcion+' '+c.clave_prod_serv).toLowerCase().indexOf(q)>=0); });
+  $('ct-cont').textContent=r.length+' de '+CAT.length+' conceptos ('+CAT.filter(function(c){return c.activo}).length+' activos)';
+  $('ct-lista').innerHTML=r.map(function(c){
+    return '<div class="card" style="padding:10px"><div class="row" style="justify-content:space-between"><b>'+esc(c.no_identificacion)+'</b><span><span class="chip">'+esc(c.clave_prod_serv)+'</span><span class="chip">'+esc(c.clave_unidad)+'</span><span class="chip">Serie '+esc(c.serie)+'</span>'+(c.activo?'':'<span class="chip off">Inactivo</span>')+'</span></div>'
+      +'<div style="margin:4px 0;font-size:12px">'+esc(c.descripcion)+'</div>'
+      +'<div class="muted">'+(c.valor_ref!=null?'Ref. $'+fmt(c.valor_ref)+' sin IVA · ':'')+esc(c.nota||'')+'</div>'
+      +'<div class="row" style="margin-top:6px"><button class="btn sec" style="padding:6px 10px;font-size:12px" onclick="catEditar(\''+esc(c.no_identificacion).replace(/'/g,"\\'")+'\')">Editar</button>'
+      +'<button class="btn '+(c.activo?'red':'sec')+'" style="padding:6px 10px;font-size:12px" onclick="catToggle(\''+esc(c.no_identificacion).replace(/'/g,"\\'")+'\')">'+(c.activo?'Desactivar':'Activar')+'</button></div></div>';
+  }).join('')||'<div class="muted">Sin resultados</div>';
+}
+function catEditar(no){
+  EDIT_NO=no; var c=no?CAT.filter(function(x){return x.no_identificacion===no})[0]:null;
+  $('mc-tit').textContent=c?'Editar '+no:'Nuevo concepto';
+  $('mc-no').value=c?c.no_identificacion:''; $('mc-no').disabled=!!c;
+  $('mc-cps').value=c?c.clave_prod_serv:''; $('mc-cu').value=c?c.clave_unidad:'H87';
+  $('mc-desc').value=c?c.descripcion:''; $('mc-val').value=c&&c.valor_ref!=null?c.valor_ref:'';
+  $('mc-serie').value=c?c.serie:'C'; $('mc-act').checked=c?c.activo:true;
+  $('m-cat').classList.add('on');
+}
+function cerrarModal(){ $('m-cat').classList.remove('on'); }
+async function catGuardar(){
+  var no=$('mc-no').value.trim(), cps=$('mc-cps').value.trim(), cu=$('mc-cu').value.trim().toUpperCase(), d=$('mc-desc').value.trim();
+  if(!no||!d){ toast('Falta ID o descripción'); return; }
+  if(!/^\d{8}$/.test(cps)){ toast('La clave prod/serv del SAT son 8 dígitos'); return; }
+  if(!cu){ toast('Falta la clave de unidad'); return; }
+  var row={clave_prod_serv:cps,clave_unidad:cu,descripcion:d,valor_ref:$('mc-val').value===''?null:parseFloat($('mc-val').value),serie:$('mc-serie').value,activo:$('mc-act').checked,updated_at:new Date().toISOString()};
+  var r;
+  if(EDIT_NO) r=await sb().from('conceptos_fiscales').update(row).eq('no_identificacion',EDIT_NO);
+  else { if(CAT.some(function(x){return x.no_identificacion.toLowerCase()===no.toLowerCase()})){ toast('Ese ID ya existe'); return; } row.no_identificacion=no; row.unidad='1'; row.impuesto='IVA 16%'; r=await sb().from('conceptos_fiscales').insert(row); }
+  if(r.error){ toast('Error: '+r.error.message); return; }
+  cerrarModal(); toast('Guardado'); await cargar(); catRender();
+}
+async function catToggle(no){
+  var c=CAT.filter(function(x){return x.no_identificacion===no})[0]; if(!c) return;
+  var r=await sb().from('conceptos_fiscales').update({activo:!c.activo,updated_at:new Date().toISOString()}).eq('no_identificacion',no);
+  if(r.error){ toast('Error: '+r.error.message); return; }
+  c.activo=!c.activo; catRender();
+}
+
+window.addEventListener('load',cargar);
+</script>
+</body>
+</html>
