@@ -9,6 +9,9 @@
 <script src="modulos/abrir_doc.js"></script>
 <!--
   BARRCAN · MÓDULO: PAGOS (standalone)
+  VERSIÓN : v4.43
+  FECHA   : 2026-12-31
+  v4.43 — Nuevos campos en cada pago (registro y edición): banco origen, banco destino, últimos 4, # de movimiento y REP / complemento de pago (columnas nuevas en barrcan.pagos). Salen en el Excel mensual; el REP en amarillo cuando falta.
   VERSIÓN : v4.42
   FECHA   : 2026-12-31
   v4.42 — REPORTE MENSUAL: tarjeta "Reporte mensual de pagos" que descarga un Excel del mes elegido, separado en Facturados y No facturados, con Resumen, IVA (÷1.16), cliente, dirección, presupuesto y anexo de fotos de comprobantes. Banco, # de movimiento y últimos 4 quedan para llenar (la app aún no los guarda).
@@ -1295,6 +1298,14 @@ select.form-select { padding-right: 36px; cursor: pointer; }
       <label class="form-label">N&uacute;m. de factura (opcional)</label>
       <input type="text" id="pago-factura" class="form-input" placeholder="FAC-2026-001 &mdash; dejar vac&iacute;o si no aplica">
 
+      <div style="font-size:11px;font-weight:700;color:var(--gray-600);margin:4px 0 4px">Datos del comprobante bancario (opcional)</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+        <input type="text" id="pago-banco" class="form-input" placeholder="Banco origen (BBVA…)" style="margin-bottom:0">
+        <input type="text" id="pago-ult4" class="form-input" inputmode="numeric" maxlength="6" placeholder="Últimos 4 de cuenta/tarjeta" style="margin-bottom:0">
+        <input type="text" id="pago-bdest" class="form-input" placeholder="Banco destino (Mercado Pago…)" style="margin-bottom:0">
+        <input type="text" id="pago-rep" class="form-input" placeholder="REP / complemento de pago" style="margin-bottom:0">
+      </div>
+      <input type="text" id="pago-mov" class="form-input" placeholder="# de movimiento / clave de rastreo" style="margin:6px 0 8px">
       <label class="form-label">Foto del comprobante</label>
       <input type="file" id="pago-foto-input" accept="image/*" style="display:none" onchange="pagoCargarFoto(this)">
       <button onclick="document.getElementById('pago-foto-input').click()" style="width:100%;padding:12px;background:var(--off-white);border:2px dashed var(--gray-200);border-radius:var(--radius-sm);cursor:pointer;font-size:13px;color:var(--gray-400);font-family:'DM Sans',sans-serif;font-weight:600;margin-bottom:8px">
@@ -1357,6 +1368,14 @@ select.form-select { padding-right: 36px; cursor: pointer; }
     <button type="button" onclick="editAgregarAdicional()" style="width:100%;padding:9px;background:none;border:1.5px dashed var(--gray-200);border-radius:8px;color:var(--navy);font-size:12px;font-weight:600;cursor:pointer;margin-bottom:12px">➕ Agregar adicional (instalación, herrajes, maniobra...)</button>
     <div style="font-size:11px;color:var(--gray-400);margin:-6px 0 12px">Si el pago tiene un folio (CACN-...) enlazado, esto también suma al monto real del presupuesto.</div>
 
+    <div style="font-size:11px;font-weight:700;color:var(--gray-600);margin:4px 0 4px">Datos del comprobante bancario (opcional)</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+      <input type="text" id="edit-banco" class="form-input" placeholder="Banco origen (BBVA…)" style="margin-bottom:0">
+      <input type="text" id="edit-ult4" class="form-input" inputmode="numeric" maxlength="6" placeholder="Últimos 4 de cuenta/tarjeta" style="margin-bottom:0">
+      <input type="text" id="edit-bdest" class="form-input" placeholder="Banco destino (Mercado Pago…)" style="margin-bottom:0">
+      <input type="text" id="edit-rep" class="form-input" placeholder="REP / complemento de pago" style="margin-bottom:0">
+    </div>
+    <input type="text" id="edit-mov" class="form-input" placeholder="# de movimiento / clave de rastreo" style="margin:6px 0 8px">
     <label class="form-label">Foto del comprobante</label>
     <input type="file" id="edit-foto-input" accept="image/*" style="display:none" onchange="pagoCargarFotoEdit(this)">
     <button type="button" onclick="document.getElementById('edit-foto-input').click()" style="width:100%;padding:12px;background:var(--off-white);border:2px dashed var(--gray-200);border-radius:var(--radius-sm);cursor:pointer;font-size:13px;color:var(--gray-400);font-family:'DM Sans',sans-serif;font-weight:600;margin-bottom:8px">
@@ -1395,7 +1414,7 @@ var SYNC = { online: navigator.onLine };
 window.addEventListener('online',  function() { SYNC.online = true;  detectarConexion(); pagosCargar(); pagoReintentarPendientes(); });
 window.addEventListener('offline', function() { SYNC.online = false; detectarConexion(); });
 
-var APP_VERSION = 'v4.42';
+var APP_VERSION = 'v4.43';
 function detectarConexion() {
   var badge = document.getElementById('conn-status');
   if (badge) badge.textContent = (navigator.onLine ? 'Online' : 'Offline-First') + ' \u00b7 ' + APP_VERSION;
@@ -2164,6 +2183,17 @@ function pagoCargarFoto(input) {
   reader.readAsDataURL(input.files[0]);
   input.value = '';
 }
+
+function pagoDatosBanco(p) {
+  function v(id) { var e = document.getElementById(p + '-' + id); return e && e.value.trim() ? e.value.trim() : null; }
+  return { banco_origen: v('banco'), ultimos4: v('ult4'), banco_destino: v('bdest'), rep_folio: v('rep'), num_movimiento: v('mov') };
+}
+function pagoDatosBancoPonerEnForm(p, d) {
+  d = d || {};
+  [['banco','banco_origen'],['ult4','ultimos4'],['bdest','banco_destino'],['rep','rep_folio'],['mov','num_movimiento']].forEach(function(m) {
+    var e = document.getElementById(p + '-' + m[0]); if (e) e.value = d[m[1]] || '';
+  });
+}
 function pagoQuitarFoto() {
   _PAGO_FOTO = null;
   var img  = document.getElementById('pago-foto-img');
@@ -2408,7 +2438,7 @@ async function pagosReporteMensual() {
     var y = +mes.slice(0, 4), m = +mes.slice(5, 7);
     var ini = mes + '-01', fin = (m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0')) + '-01';
     var r = await sb().from('pagos')
-      .select('id,monto,fecha_pago,forma_pago,concepto,notas,descripcion,presupuesto_id,folio_fiscal,comprobante_img,cliente_id')
+      .select('id,monto,fecha_pago,forma_pago,concepto,notas,descripcion,presupuesto_id,folio_fiscal,comprobante_img,cliente_id,banco_origen,ultimos4,banco_destino,rep_folio,num_movimiento')
       .gte('fecha_pago', ini).lt('fecha_pago', fin).order('fecha_pago').order('created_at');
     if (r.error) throw r.error;
     var pagos = r.data || [];
@@ -2434,7 +2464,7 @@ async function pagosReporteMensual() {
       return { p: p, rb: rb, fac: esFac ? fac : (fac ? fac : 'Pendiente de facturar'), esFac: esFac,
         fecha: p.fecha_pago, monto: +p.monto || 0, forma: forma,
         desc: (CONC[p.concepto] || p.concepto || '') + (p.descripcion ? ' — ' + p.descripcion : ''),
-        cliente: nombre, dir: c.direccion || c.dir_obra || '', folio: pr.folio || '', foto: p.comprobante_img || '' };
+        cliente: nombre, dir: c.direccion || c.dir_obra || '', folio: pr.folio || '', foto: p.comprobante_img || '', banco: p.banco_origen || '', ult4: p.ultimos4 || '', bdest: p.banco_destino || '', rep: p.rep_folio || '', mov: p.num_movimiento || '' };
     });
     var wb = new ExcelJS.Workbook();
     var AZ = 'FF1B3A5C';
@@ -2447,7 +2477,7 @@ async function pagosReporteMensual() {
     function hoja(nombre, lista, titulo) {
       var ws = wb.addWorksheet(nombre);
       ws.getCell('A1').value = titulo + ' — ' + mes; ws.getCell('A1').font = { name: 'Arial', size: 13, bold: true };
-      ws.getCell('A2').value = 'Banco, # de movimiento y últimos 4 dígitos: la app aún no los guarda; llénalos desde el comprobante. IVA = cantidad ÷ 1.16 (la cantidad incluye IVA).';
+      ws.getCell('A2').value = 'Banco, # de movimiento, últimos 4 y REP salen de lo capturado en cada pago (amarillo = REP pendiente). IVA = cantidad ÷ 1.16 (la cantidad incluye IVA).';
       ws.getCell('A2').font = { name: 'Arial', size: 9, italic: true };
       var h = ws.getRow(4);
       cols.forEach(function(c, i) {
@@ -2460,17 +2490,17 @@ async function pagosReporteMensual() {
       h.height = 36;
       lista.forEach(function(f, k) {
         var r = 5 + k, row = ws.getRow(r);
-        var vals = ['', f.fac, '', f.rb, f.fecha ? new Date(f.fecha + 'T12:00:00') : null, '', f.monto,
+        var vals = [f.banco, f.fac, f.rep, f.rb, f.fecha ? new Date(f.fecha + 'T12:00:00') : null, f.mov, f.monto,
           { formula: 'ROUND(G' + r + '/1.16,2)', result: Math.round(f.monto / (1 + ivaTasa) * 100) / 100 },
           { formula: 'G' + r + '-H' + r, result: f.monto - Math.round(f.monto / (1 + ivaTasa) * 100) / 100 },
-          f.desc, f.forma, '', f.cliente, f.dir, f.folio, f.foto ? 'Sí' : '—'];
+          f.desc, f.forma, f.ult4, f.cliente, f.dir, f.folio, f.foto ? 'Sí' : '—'];
         vals.forEach(function(v, i) {
           var c = row.getCell(i + 1); c.value = v; c.font = { name: 'Arial', size: 10 };
           c.alignment = { vertical: 'top', wrapText: true };
         });
         row.getCell(5).numFmt = 'dd/mm/yyyy';
         [7, 8, 9].forEach(function(i) { row.getCell(i).numFmt = '$#,##0.00'; });
-        row.getCell(3).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2CC' } };
+        if (!f.rep) row.getCell(3).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2CC' } };
       });
       var n = lista.length, t = ws.getRow(5 + n);
       t.getCell(6).value = 'TOTAL'; t.getCell(6).font = { name: 'Arial', size: 10, bold: true };
@@ -2710,7 +2740,8 @@ async function pagoGuardarMultiple() {
       monto: sel.aplicado, fecha_pago: fecha, forma_pago: FORMA_SEL, concepto: concepto,
       notas: notaConFolio.slice(0, 500) || null, descripcion: sel.p.descripcion || null, registrado_por: 'campo',
       comprobante_img: (i === 0 ? (_PAGO_FOTO || null) : null), // la foto del comprobante se adjunta solo una vez, en la primera línea
-      presupuesto_id: sel.p.id
+      presupuesto_id: sel.p.id,
+      banco_origen: pagoDatosBanco('pago').banco_origen, ultimos4: pagoDatosBanco('pago').ultimos4, banco_destino: pagoDatosBanco('pago').banco_destino, rep_folio: pagoDatosBanco('pago').rep_folio, num_movimiento: pagoDatosBanco('pago').num_movimiento
     };
     if (adicsLinea.length) { db.adicionales = adicsLinea; db.notas = ((db.notas || '') + ' | ADICIONALES: ' + adicsLinea.map(function(a) { return a.concepto + ' $' + fmt(a.monto); }).join(', ')).slice(0, 500); }
     lineas.push({ adics: adicsLinea, sumAd: adicsLinea.reduce(function(x, a) { return x + a.monto; }, 0), montoPres: parseFloat(sel.p.monto) || 0, db: db, folio: sel.p.folio, saldoNuevo: saldoNuevo, presId: sel.p.id, presEstado: sel.p.estado });
@@ -3004,6 +3035,7 @@ async function pagoGuardar() {
     adicionales:   sumaAdicionales > 0 ? PAGO_ADICIONALES.filter(function(a) { return a.monto > 0; }) : null,
     registrado_por:'campo',
     comprobante_img: _PAGO_FOTO || null,
+    banco_origen: pagoDatosBanco('pago').banco_origen, ultimos4: pagoDatosBanco('pago').ultimos4, banco_destino: pagoDatosBanco('pago').banco_destino, rep_folio: pagoDatosBanco('pago').rep_folio, num_movimiento: pagoDatosBanco('pago').num_movimiento,
     presupuesto_id: PRES_SEL && PRES_SEL.id ? PRES_SEL.id : null,
     cliente_id: (concepto === 'visita' && PAGO_CLIENTE_ID) ? PAGO_CLIENTE_ID : null,
     cliente_nombre_ref: concepto === 'visita' ? (cliente || null) : null,
@@ -3439,6 +3471,7 @@ async function pagoAbrirEdicion(id) {
   var editImg  = document.getElementById('edit-foto-img');
   var editPrev = document.getElementById('edit-foto-preview');
   var editInput = document.getElementById('edit-foto-input');
+  pagoDatosBancoPonerEnForm('edit', {});
   if (editInput) editInput.value = '';
   if (editImg)  editImg.src = '';
   if (editPrev) editPrev.classList.remove('visible');
@@ -3448,7 +3481,8 @@ async function pagoAbrirEdicion(id) {
   // para el pago que de verdad se está editando.
   if (sb()) {
     try {
-      var resFoto = await sb().from('pagos').select('comprobante_img').eq('id', id).single();
+      var resFoto = await sb().from('pagos').select('comprobante_img,banco_origen,ultimos4,banco_destino,rep_folio,num_movimiento').eq('id', id).single();
+      if (!resFoto.error && resFoto.data) pagoDatosBancoPonerEnForm('edit', resFoto.data);
       if (!resFoto.error && resFoto.data && resFoto.data.comprobante_img) {
         _EDIT_FOTO_ORIGINAL = resFoto.data.comprobante_img;
         if (editImg)  editImg.src = _EDIT_FOTO_ORIGINAL;
@@ -3510,6 +3544,7 @@ async function pagoEditarGuardar() {
   }
 
   var upd = { monto: monto, fecha_pago: fecha, forma_pago: forma, notas: notas || null };
+  var _bk = pagoDatosBanco('edit'); for (var _k in _bk) upd[_k] = _bk[_k];
   if (_EDIT_FOTO !== undefined) upd.comprobante_img = _EDIT_FOTO; // null = se quitó, string = nueva foto
 
   // Adicionales: solo se guarda su DIFERENCIA contra lo que ya estaba
@@ -3652,6 +3687,7 @@ async function pagoEditarReimprimir() {
 
 // ── Reset ─────────────────────────────────────────────────────────
 function pagoReset() {
+  pagoDatosBancoPonerEnForm('pago', {});
   _PAGO_FOTO = null;
   document.getElementById('pago-foto-img').src = '';
   document.getElementById('pago-foto-preview').classList.remove('visible');
