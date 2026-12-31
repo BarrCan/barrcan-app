@@ -11,6 +11,8 @@
 <script src="modulos/presupuesto_doc.js"></script>
 <!--
   BARRCAN · MÓDULO: HISTORIAL (standalone)
+  VERSIÓN : v3.38.0
+  v3.38.0 - AVISO al quitar un concepto (o cambiar un precio) en un presupuesto que ya tiene pagos: muestra cuánto se ha cobrado y recuerda corregir el pago para que cuadre con el banco.
   VERSIÓN : v3.36.2
   v3.37.0 - CONCEPTOS OPCIONALES: casilla "Opcional" en cada concepto (instalación, esmerilado...). El cliente decide al firmar (firmar.html v1.9); no suman al Monto base. Columna nueva: presupuestos_atrasados.opcionales_elegidos (jsonb).
   v3.36.2 - PDF del presupuesto más rápido: datos de empresa e imágenes se consultan en paralelo (y la lista de clientes ya no se baja completa en cada impresión).
@@ -1782,7 +1784,7 @@ window.addEventListener('offline', function() {
 
 // detectarConexion: igual que en la app principal
 // registra listeners Y actualiza el badge inmediatamente
-var APP_VERSION = 'v3.37.0';
+var APP_VERSION = 'v3.38.0';
 function detectarConexion() {
   var badge = document.getElementById('conn-status');
   if (badge) badge.textContent = (navigator.onLine ? 'Online' : 'Offline-First') + ' · ' + APP_VERSION;
@@ -3176,6 +3178,7 @@ function presConceptoEditar(idx, campo, valor) {
       var m2 = document.getElementById('pres-monto');
       if (m2) { m2.value = Math.round((parseFloat(m2.value) || 0) + pz2.precio - precioAnt2); presMontoCambio(); }
     }
+    if (!window.__avisoPagosPrecio && PRES_EDITANDO_ID && pz2.precio !== precioAnt2) { window.__avisoPagosPrecio = true; presAvisoPagos('Cambiar este precio'); }
     var tEl = document.getElementById('pres-pz-total-' + idx);
     if (tEl) tEl.textContent = '$' + fmt(pz2.precio || 0);
     // Aviso (una sola vez) si el presupuesto ya lo firmó el cliente: el monto firmado deja de coincidir.
@@ -3319,8 +3322,22 @@ function presDescuentoAplicar() {
   toast('🏷️ Descuento de $' + fmt(desc) + ' aplicado · Monto nuevo $' + fmt(base - desc));
 }
 
-function presConceptoQuitar(idx) {
+// v3.38.0: aviso cuando se cambia el monto de un presupuesto que YA tiene pagos (caso RB-256: se quitó un material, el cliente pagó
+// menos y la app quedó $150 arriba del comprobante bancario).
+async function presAvisoPagos(accion) {
+  try {
+    if (!PRES_EDITANDO_ID || !sb()) return true;
+    var rp = await sb().from('pagos').select('monto').eq('presupuesto_id', PRES_EDITANDO_ID);
+    var tot = (rp.data || []).reduce(function(a, x) { return a + (parseFloat(x.monto) || 0); }, 0);
+    if (!(tot > 0)) return true;
+    return confirm('Este presupuesto ya tiene pagos por $' + fmt(tot) + '.\n\n' + accion + ' cambia el Monto y el Saldo. Si el cliente ya pagó lo anterior, revisa que el pago registrado coincida con lo que de verdad cobraste (corrígelo en Pagos \u2192 editar, o registra un "\u2796 Descuento" en el pago múltiple).\n\n¿Continuar?');
+  } catch (e) { return true; }
+}
+
+async function presConceptoQuitar(idx) {
   if (!confirm('¿Quitar este concepto del presupuesto? El Monto y el Saldo se ajustan solos.')) return;
+  if (!(await presAvisoPagos('Quitar este concepto'))) return;
+  if (!PRES_CONCEPTOS[idx]) return;
   var tQuit = obraTrasladoDe(PRES_CONCEPTOS[idx]);
   var pQuit = PRES_CONCEPTOS[idx];
   var habiaOpciones = presHayOpciones();
@@ -3359,7 +3376,7 @@ async function presEditar(id) {
     if (PRES_CACHE[i].id === id) { p = PRES_CACHE[i]; break; }
   }
   if (!p) return;
-  PRES_EDITANDO_ID = id;
+  PRES_EDITANDO_ID = id; window.__avisoPagosPrecio = false;
   var titulo = document.getElementById('pres-modal-titulo');
   var btnDel = document.getElementById('pres-btn-eliminar');
   var errEl  = document.getElementById('pres-error');
