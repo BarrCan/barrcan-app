@@ -10,6 +10,12 @@
 <script src="modulos/garantia_hoja.js"></script>
 <!--
   BARRCAN &middot; MODULO: ENTREGAS DE PRODUCTO (standalone)
+  VERSION : v3.74.0
+  v3.74.0 - FIX fecha cuando el reporte se hace DESPUES de la entrega. (1) entMarcarPiezasEntregadas guardaba la fecha de HOY como fecha de
+    instalacion de cada unidad (notas_internas[].unidades[].fecha); ahora usa la fecha capturada en el reporte (ent-fecha / inst-fecha).
+    (2) Aviso al guardar un reporte NUEVO: si la fecha capturada es HOY pero la orden de instalacion del folio estaba programada en un dia
+    anterior (hasta 21 dias), pregunta si de verdad fue hoy o se debe corregir; si la fecha es futura, pide confirmar.
+    La fecha del reporte (reportes_entrega.fecha_entrega / entregas_instalacion.fecha) es la que inicia la garantia de 6 meses.
   VERSION : v3.73.0
   v3.73.0 - GARANTÍA DESDE LA ENTREGA + FECHA DE FIRMA: la hoja de garantía dice que los 6 meses cuentan desde la fecha de entrega y trae la "Fecha de firma" (sola si el cliente firma en pantalla o por liga; si no, se captura a mano en Historial → Garantía de 6 meses, y si no se captura queda en blanco para llenarla a mano).
   v3.72.0 - PDF MÁS RÁPIDO en Instalación: el comprobante se abre y se imprime en cuanto está armado, mientras las subidas siguen en segundo plano (antes esperaba garantía + HTML + JSON con fotos + guardado + recarga del historial). El HTML y el JSON suben al mismo tiempo y ya no se espera la recarga del historial.
@@ -2524,7 +2530,7 @@ async function entCargarTecnicosDinamico() {
   }
 }
 
-var APP_VERSION = 'v3.73.0';
+var APP_VERSION = 'v3.74.0';
 function detectarConexion() {
   var b    = document.getElementById('conn-status');
   var wrap = document.querySelector('.offline-badge');
@@ -2591,6 +2597,23 @@ function entArmarFotosPaginadas(grupos) {
 function fechaHoyLocal() {
   var d = new Date();
   return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+
+// v3.74.0: valida la fecha capturada del reporte NUEVO. Devuelve true si se puede seguir guardando.
+// - Futura: pide confirmar. - Hoy, pero la orden de instalacion del folio estaba programada antes: pregunta si fue hoy o se corrige.
+async function entVerificarFechaReporte(folio, fecha, esEdicion) {
+  try {
+    if (esEdicion || !/^\d{4}-\d{2}-\d{2}$/.test(fecha || '')) return true;
+    var hoy = fechaHoyLocal();
+    if (fecha > hoy) return confirm('La fecha del reporte (' + fecha + ') es FUTURA.\n\nLa garantía de 6 meses empieza en la fecha del reporte.\n\n¿Guardar con esa fecha?');
+    if (fecha !== hoy || !folio || !sb() || !navigator.onLine) return true;
+    var r = await sb().from('ordenes_trabajo').select('fecha_instalacion').eq('folio_cotizacion', folio).is('fecha_eliminacion', null).not('fecha_instalacion', 'is', null).order('fecha_instalacion', { ascending: false }).limit(1);
+    var f = r && !r.error && r.data && r.data[0] ? r.data[0].fecha_instalacion : null;
+    if (!f || f >= hoy) return true;
+    var dias = Math.round((new Date(hoy + 'T12:00:00') - new Date(f + 'T12:00:00')) / 86400000);
+    if (dias > 21) return true;
+    return confirm('La orden de instalación de este folio estaba programada para el ' + f + ' (hace ' + dias + ' día' + (dias === 1 ? '' : 's') + ') y el reporte dice que la entrega fue HOY (' + hoy + ').\n\nLa garantía de 6 meses empieza en la fecha del reporte.\n\nAceptar = fue hoy, guardar.\nCancelar = corregir la fecha.');
+  } catch (e) { console.warn('[BarrCan] No se pudo validar la fecha contra la orden:', e && e.message); return true; }
 }
 
 function esc(str) {
@@ -3540,7 +3563,7 @@ async function entSubirFotoUnidad(folio, unidadId, dataUrl) {
 
 // Marca como entregado SOLO lo que se eligió en esta visita.
 // Si el folio no tiene piezas separadas (formato viejo), no hace nada.
-async function entMarcarPiezasEntregadas() {
+async function entMarcarPiezasEntregadas(fechaReporte) {
   if (!ENT_PRESUPUESTO_ACTUAL || !ENT_PIEZAS_PENDIENTES_ACTUALES.length || !ENT_PRESUPUESTO_ACTUAL.id) return;
   if (!sb()) return;
   try {
@@ -3551,7 +3574,7 @@ async function entMarcarPiezasEntregadas() {
     try { piezasCompletas = JSON.parse((fresco.data && fresco.data.notas_internas) || ENT_PRESUPUESTO_ACTUAL.notas_internas || '[]'); } catch(e) {}
     if (!piezasCompletas.length) return;
 
-    var hoy = fechaHoyLocal();
+    var hoy = /^\d{4}-\d{2}-\d{2}$/.test(fechaReporte || '') ? fechaReporte : fechaHoyLocal(); // v3.74.0: fecha del REPORTE, no la de hoy
     var selPorClave = {};
     for (var k = 0; k < ENT_SEL.length; k++) {
       var x = ENT_SEL[k];
@@ -3642,6 +3665,7 @@ async function entGenerarReporteInterno() {
     var tel        = document.getElementById('ent-tel').value.trim();
     var folio      = document.getElementById('ent-folio').value.trim();
     var fecha      = document.getElementById('ent-fecha').value;
+    if (!(await entVerificarFechaReporte(folio, fecha, ENT_EDIT_TABLA === 'reportes_entrega' && !!ENT_EDIT_ID))) { errEl.textContent = 'Corrige la fecha del reporte y vuelve a guardar'; errEl.style.display = 'block'; return; }
     var piezas     = document.getElementById('ent-piezas').value || '1';
     var cobroVal   = document.getElementById('ent-aplica-cobro').value;
     var aplica     = cobroVal === 'si';
@@ -3854,7 +3878,7 @@ async function entGenerarReporteInterno() {
         if (res.error) throw res.error;
         SYNC.online = true; detectarConexion();
         toast(esEdicion ? 'Reporte actualizado - ' + folioFull : 'Reporte guardado - ' + folioFull);
-        if (!esEdicion) entMarcarPiezasEntregadas();
+        if (!esEdicion) entMarcarPiezasEntregadas(dbPayload.fecha_entrega);
         entSalirModoEdicion();
         entCargarHistorial();
         entMostrarPost(folioFull, tel, reporteUrl);
@@ -5282,6 +5306,8 @@ async function entGenerarReporteInstalacion() {
   var acompanante = ENT_TEC_NOMBRES_DIN[acompCod] || { ESAU:'Esa\u00fa', MIGUEL:'Miguel', CARLOS:'Carlos', OMAR:'Omar', RODRIGO:'Rodrigo' }[acompCod] || acompCod;
   var direccion = (document.getElementById('inst-direccion') || {}).value || '';
   var fecha     = (document.getElementById('inst-fecha') || {}).value || '';
+  var folioChk  = (document.getElementById('ent-folio') || {}).value || '';
+  if (!(await entVerificarFechaReporte(folioChk, fecha, ENT_EDIT_TABLA === 'entregas_instalacion' && !!ENT_EDIT_ID))) { toast('Corrige la fecha del reporte y vuelve a guardar'); return; }
   var monto     = parseFloat((document.getElementById('inst-monto') || {}).value) || 0;
   var cobroSelEl = document.getElementById('ent-aplica-cobro');
   var pagoAdminPendiente = !!cobroSelEl && cobroSelEl.value === 'pendiente_admin';
@@ -5568,7 +5594,7 @@ async function entGenerarReporteInstalacion() {
           if (opInst.error) throw opInst.error;
           SYNC.online = true; detectarConexion();
           if (!esEdicion) {
-            entMarcarPiezasEntregadas();
+            entMarcarPiezasEntregadas(payload.fecha);
             entConfirmarActividadProgramada(payload.folio, payload.fecha, [payload.tecnico, payload.tecnico_acompanante]);
           }
           entCargarHistorial().catch(function () {}); // v3.72.0: ya no se espera la recarga del historial
