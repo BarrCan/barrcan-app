@@ -11,7 +11,8 @@
 <script src="modulos/presupuesto_doc.js"></script>
 <!--
   BARRCAN · MÓDULO: HISTORIAL (standalone)
-  VERSIÓN : v3.38.0
+  VERSIÓN : v3.39.0
+  v3.39.0 - 📜 REVISIONES: botón en cada presupuesto que muestra todas las versiones guardadas (letra, fecha, monto) y qué conceptos se agregaron, quitaron o cambiaron de precio. Se alimenta de barrcan.presupuestos_historial (disparador en la base: guarda una copia en cada cambio de monto/conceptos/folio/cliente). Las revisiones anteriores a 2026-12-31 no existen: solo la versión actual.
   v3.38.0 - AVISO al quitar un concepto (o cambiar un precio) en un presupuesto que ya tiene pagos: muestra cuánto se ha cobrado y recuerda corregir el pago para que cuadre con el banco.
   VERSIÓN : v3.36.2
   v3.37.0 - CONCEPTOS OPCIONALES: casilla "Opcional" en cada concepto (instalación, esmerilado...). El cliente decide al firmar (firmar.html v1.9); no suman al Monto base. Columna nueva: presupuestos_atrasados.opcionales_elegidos (jsonb).
@@ -1570,7 +1571,22 @@ body{min-height:100vh}
   </div>
 </div>
 
+<!-- MODAL REVISIONES -->
+<div id="rev-modal-overlay" onclick="revCerrar()" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:600;backdrop-filter:blur(3px)"></div>
+<div id="rev-modal" style="display:none;position:fixed;bottom:0;left:0;right:0;background:var(--white);border-radius:20px 20px 0 0;z-index:700;max-height:92vh;overflow-y:auto;box-shadow:0 -8px 40px rgba(0,0,0,0.3)">
+  <div style="padding:16px 20px 40px">
+    <div style="width:40px;height:4px;background:var(--gray-200);border-radius:2px;margin:0 auto 16px"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+      <div style="font-family:'Playfair Display',serif;font-size:18px;font-weight:700;color:var(--navy)">Revisiones</div>
+      <button onclick="revCerrar()" style="width:32px;height:32px;border-radius:50%;border:none;background:var(--gray-100);color:var(--gray-600);font-size:16px;cursor:pointer">x</button>
+    </div>
+    <div id="rev-titulo" style="font-size:12px;color:var(--gray-400);margin-bottom:14px"></div>
+    <div id="rev-lista"></div>
+  </div>
+</div>
+
 <!-- MODAL PRESUPUESTO -->
+
 <div id="pres-modal" style="display:none;position:fixed;bottom:0;left:0;right:0;background:var(--white);border-radius:20px 20px 0 0;z-index:700;max-height:92vh;overflow-y:auto;box-shadow:0 -8px 40px rgba(0,0,0,0.3)">
   <div style="padding:16px 20px 40px">
     <div style="width:40px;height:4px;background:var(--gray-200);border-radius:2px;margin:0 auto 16px"></div>
@@ -1784,7 +1800,7 @@ window.addEventListener('offline', function() {
 
 // detectarConexion: igual que en la app principal
 // registra listeners Y actualiza el badge inmediatamente
-var APP_VERSION = 'v3.38.0';
+var APP_VERSION = 'v3.39.0';
 function detectarConexion() {
   var badge = document.getElementById('conn-status');
   if (badge) badge.textContent = (navigator.onLine ? 'Online' : 'Offline-First') + ' · ' + APP_VERSION;
@@ -2496,6 +2512,7 @@ function presBotonesNormales(idStr) {
     + '</div>'
     + '<button onclick="presImprimir(\'' + idStr + '\')" style="width:100%;margin-top:5px;padding:7px 2px;background:rgba(27,58,92,0.06);border:1.5px solid rgba(27,58,92,0.2);border-radius:8px;color:var(--navy);font-size:9.5px;font-weight:700;cursor:pointer">&#128424; Reimprimir presupuesto</button>'
     + '<button onclick="presImagenes(\'' + idStr + '\')" style="width:100%;margin-top:5px;padding:7px 2px;background:rgba(142,68,173,0.07);border:1.5px solid rgba(142,68,173,0.3);border-radius:8px;color:#8E44AD;font-size:9.5px;font-weight:700;cursor:pointer">🖼️ Imágenes por concepto</button>' + '<button onclick="presEnviarFirma(\'' + idStr + '\')" style="width:100%;margin-top:5px;padding:8px 2px;background:rgba(39,174,96,0.08);border:1.5px solid rgba(39,174,96,0.35);border-radius:8px;color:var(--green);font-size:10.5px;font-weight:700;cursor:pointer">' + presTextoBotonFirma(idStr) + '</button>'
+    + '<button onclick="presVerRevisiones(\'' + idStr + '\')" style="width:100%;margin-top:5px;padding:7px 2px;background:rgba(27,58,92,0.04);border:1.5px solid rgba(27,58,92,0.2);border-radius:8px;color:var(--navy);font-size:9.5px;font-weight:700;cursor:pointer">📜 Revisiones</button>'
     + '<button onclick=\"presFirmarBarrcan(\'' + idStr + '\')\" style=\"width:100%;margin-top:5px;padding:8px 2px;background:rgba(27,58,92,0.06);border:1.5px solid rgba(27,58,92,0.3);border-radius:8px;color:var(--navy);font-size:10.5px;font-weight:700;cursor:pointer\">✍️ Firmar por BarrCan</button>' + presBotonVisita(idStr);
 }
 
@@ -4058,6 +4075,70 @@ async function presReintentarPendientes() {
 // se hizo en más de un día (falta de material, tiempos, etc.) ──
 var PROG_ESTADO_LABEL = { instalada: '\u2705 Instalada', pendiente_material: '\u{1F4E6} Pendiente', a_reponer: '\u{1F504} A reponer' };
 var PROG_ESTADO_COLOR = { instalada: '#27AE60', pendiente_material: '#E67E22', a_reponer: '#C0392B' };
+
+// ── Revisiones de un presupuesto (v3.39.0) ─────────────────────────
+function revCerrar() {
+  document.getElementById('rev-modal-overlay').style.display = 'none';
+  document.getElementById('rev-modal').style.display = 'none';
+}
+function revEsc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+function revPiezas(txt) {
+  var a = []; try { a = JSON.parse(txt || '[]'); } catch (e) {}
+  if (!Array.isArray(a)) return [];
+  return a.filter(function(c) { return c && c.label; }).map(function(c) {
+    return { label: String(c.label).replace(/\s+/g, ' ').trim(), cant: parseInt(c.cantidad, 10) || 1, pu: parseFloat(c.precioUnitario != null ? c.precioUnitario : c.precio) || 0 };
+  });
+}
+function revDiff(ant, act) {
+  var out = [], mapA = {}, mapB = {};
+  ant.forEach(function(c) { mapA[c.label] = c; });
+  act.forEach(function(c) { mapB[c.label] = c; });
+  act.forEach(function(c) {
+    var o = mapA[c.label];
+    if (!o) out.push('<div style="color:var(--green)">➕ ' + revEsc(c.label) + ' — $' + fmt(c.pu * c.cant) + '</div>');
+    else if (o.pu !== c.pu || o.cant !== c.cant) out.push('<div style="color:var(--gold)">✏️ ' + revEsc(c.label) + ' — $' + fmt(o.pu * o.cant) + ' → $' + fmt(c.pu * c.cant) + '</div>');
+  });
+  ant.forEach(function(c) { if (!mapB[c.label]) out.push('<div style="color:#C0392B">➖ ' + revEsc(c.label) + ' — $' + fmt(c.pu * c.cant) + '</div>'); });
+  return out;
+}
+async function presVerRevisiones(id) {
+  var p = null;
+  for (var i = 0; i < PRES_CACHE.length; i++) { if (PRES_CACHE[i].id === id) { p = PRES_CACHE[i]; break; } }
+  if (!p) return;
+  document.getElementById('rev-titulo').textContent = (p.folio || '') + ' · ' + (p.cliente || '');
+  var lista = document.getElementById('rev-lista');
+  lista.innerHTML = '<div style="text-align:center;padding:16px;color:var(--gray-400);font-size:12px">Cargando...</div>';
+  document.getElementById('rev-modal-overlay').style.display = 'block';
+  document.getElementById('rev-modal').style.display = 'block';
+  if (!sb()) { lista.innerHTML = '<div style="text-align:center;padding:16px;color:var(--red);font-size:12px">Sin conexión</div>'; return; }
+  try {
+    var r = await sb().from('presupuestos_historial').select('folio,monto,notas_internas,cambio,cambiado_at,cliente').eq('presupuesto_id', id).order('cambiado_at', { ascending: true });
+    if (r.error) throw r.error;
+    var rows = r.data || [];
+    if (!rows.length) { lista.innerHTML = '<div style="padding:16px;font-size:12px;color:var(--gray-400)">Sin versiones guardadas todavía.</div>'; return; }
+    var html = '';
+    for (var k = rows.length - 1; k >= 0; k--) {
+      var cur = rows[k], ant = k > 0 ? rows[k - 1] : null;
+      var fecha = new Date(cur.cambiado_at).toLocaleString('es-MX', { timeZone: 'America/Mexico_City', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      var det = '';
+      if (ant) {
+        var dm = (parseFloat(cur.monto) || 0) - (parseFloat(ant.monto) || 0);
+        if (dm) det += '<div style="font-weight:700;color:var(--navy)">Monto: $' + fmt(ant.monto) + ' → $' + fmt(cur.monto) + ' (' + (dm > 0 ? '+' : '−') + '$' + fmt(Math.abs(dm)) + ')</div>';
+        if (ant.folio !== cur.folio) det += '<div>Folio: ' + revEsc(ant.folio || '') + ' → ' + revEsc(cur.folio || '') + '</div>';
+        det += revDiff(revPiezas(ant.notas_internas), revPiezas(cur.notas_internas)).join('');
+        if (!det) det = '<div style="color:var(--gray-400)">Cambio menor (descripción o datos del cliente)</div>';
+      } else {
+        det = '<div style="color:var(--gray-400)">' + (cur.cambio === 'inicio historial' ? 'Versión con la que arrancó el historial (las anteriores no se guardaron)' : 'Versión inicial') + '</div>';
+      }
+      html += '<div style="padding:10px 0;border-bottom:1px solid var(--gray-200);font-size:11.5px">'
+        + '<div style="display:flex;justify-content:space-between"><b style="color:var(--navy)">' + revEsc(cur.folio || '') + (k === rows.length - 1 ? ' · actual' : '') + '</b><span style="color:var(--gray-400)">' + fecha + '</span></div>'
+        + '<div style="font-size:12px;font-weight:700;margin:2px 0 4px">$' + fmt(cur.monto) + '</div>' + det + '</div>';
+    }
+    lista.innerHTML = html;
+  } catch (e) {
+    lista.innerHTML = '<div style="padding:16px;font-size:12px;color:var(--red)">No se pudo cargar: ' + revEsc(e.message || e) + '</div>';
+  }
+}
 
 function progCerrarModal() {
   document.getElementById('prog-modal-overlay').style.display = 'none';
